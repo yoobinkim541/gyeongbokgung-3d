@@ -1,0 +1,135 @@
+/* ================= 명소 ================= */
+const LANDMARKS = [
+  { id: 'ghm', name: '광화문', hj: '光化門', x: 0, z: 260, r: 60, ly: 26, desc: '경복궁의 정문. 5칸 폭에 겹처마 우진각지붕인, 궁궐에서 유일한 2층 문루다.', tp: [0, 320, 0] },
+  { id: 'jcm', name: '진정문', hj: '進善門', x: 0, z: 190, r: 30, ly: 12, desc: '기둥 두 개로만 세운 문. \'선한 것을 앞당겨 도운다\'는 뜻의 이주문.', tp: [0, 215, 0] },
+  { id: 'gj', name: '근정전', hj: '勤政殿', x: 0, z: 60, r: 62, ly: 22, desc: '경복궁의 정전. 왕의 즉위식·외빈 접견 등 국가 주요 의식이 열리던 곳.', tp: [0, 126, 0, 0.1, 6] },
+  { id: 'jyd', name: '조선영전자전', hj: '', x: 0, z: 6, r: 34, ly: 14, desc: '근정전 뜰 북쪽에 있던 전각. 왕이 문무신관을 거두거나 국사를 물러가던 자리.', tp: [0, 30, 0] },
+  { id: 'gjm', name: '근정문', hj: '勤政門', x: 0, z: -52, r: 40, ly: 15, desc: '근정전 뜰의 북문. 3칸 폭의 정문.', tp: [0, -28, 0] },
+  { id: 'ghl', name: '경회루', hj: '慶會樓', x: -120, z: -145, r: 74, ly: 26, desc: '연못 가장자리 암반 위에 세운 2층 누각. 왕의 연회와 향연, 노랫가락이 이어지던 곳.', tp: [-44, -142, 1.51, -0.04, 2.2] },
+  { id: 'hyw', name: '향원정', hj: '香遠亭', x: -125, z: -240, r: 46, ly: 17, dy: -0.5, desc: '향원정 연못 한가운데 섬 위에 있는 팔각 겹처마 정자. 돌다리로 이어진다.', tp: [-52, -204, 1.16, -0.02, 1.6] },
+  { id: 'hjd', name: '후정전', hj: '徽政殿', x: 10, z: -300, r: 56, ly: 19, desc: '후원의 정전. 왕과비가 거하고 주요 국사를 보던 곳.', tp: [10, -262, 0] },
+  { id: 'amt', name: '함정', hj: '', x: 10, z: -242, r: 34, ly: 12.5, dy: -1.3, desc: '후정전 앞에 있는 작은 정자. 왕이 쉬고 경치를 즐기던 곳.', tp: [10, -212, 0] },
+  { id: 'jdt', name: '진수당', hj: '進修堂', x: -70, z: -298, r: 42, ly: 15, desc: '왕이 경서를 읽고 승려·학자를 만나던 강당.', tp: [-70, -272, 0] },
+  { id: 'gtd', name: '교태전', hj: '交泰殿', x: 92, z: -298, r: 42, ly: 15, desc: '동쪽 후원의 정전. 왕비와 빈이가 거하던 곳.', tp: [92, -272, 0] },
+  { id: 'jdk', name: '죽축정', hj: '酌鵲亭', x: 10, z: -486, r: 46, ly: 29, dy: 1.3, desc: '인왕산 자락 끝 단청 정자. \'까치가 술 한 잔을 권하러 왔다\'는 전설이 붙은 곳.', tp: [10, -452, 0, 0.26, 3] },
+  { id: 'gck', name: '건청궁', hj: '乾清宮', x: 10, z: -420, r: 32, ly: 13, desc: '후정을 지나 북쪽 산으로 넘어가던 길의 문.', tp: [10, -398, 0] },
+  { id: 'dwh', name: '동화문', hj: '東華門', x: 300, z: 120, r: 36, ly: 13, desc: '경복궁의 동문.', tp: [270, 120, 1.57] },
+  { id: 'shw', name: '肅章門', hj: '肅章門', x: -300, z: 120, r: 36, ly: 13, desc: '경복궁의 서문.', tp: [-270, 120, -1.57] },
+];
+
+/* ================= 나무 ================= */
+const leafPalette = [0x7a8a4f, 0xd9a441, 0xc96f3a, 0xb3502f, 0x8f9a52, 0xe0b04e];
+const treeSpots = [];
+function treeOk(x, z) {
+  for (const lm of LANDMARKS) {
+    if (Math.hypot(x - lm.tp[0], z - lm.tp[1]) < 30) return false;
+  }
+  if (Math.abs(x) < 10 && z > -520 && z < 360) return false;
+  if (Math.abs(z - 120) < 8 && Math.abs(x) < 310) return false;
+  if (z > -125 && z < -108 && x > -115 && x < 10) return false;
+  if (z > -170 && z < -150 && x > -100 && x < 10) return false;
+  if (z > -285 && z < -265 && x > -75 && x < 90) return false;
+  if (z > -246 && z < -204 && x > 16 && x < 48) return false;
+  for (const f of FOOT) {
+    if (Math.abs(x - f.x) < f.hw + 3.5 && Math.abs(z - f.z) < f.hd + 3.5) return false;
+  }
+  for (const p of POND) {
+    const dx = (x - p.x) / (p.rx + 5), dz = (z - p.z) / (p.rz + 5);
+    if (dx * dx + dz * dz < 1) return false;
+  }
+  return true;
+}
+function scatter(cx, cz, rad, n) {
+  let placed = 0, tries = 0;
+  while (placed < n && tries < n * 14) {
+    tries++;
+    const a = rng() * Math.PI * 2, r = Math.sqrt(rng()) * rad;
+    const x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
+    if (!treeOk(x, z)) continue;
+    treeSpots.push({ x, z, kind: rng() < 0.68 ? 'pine' : 'leaf', s: 0.55 + rng() * 0.5, rot: rng() * 6.28, c: leafPalette[(rng() * leafPalette.length) | 0] });
+    placed++;
+  }
+}
+scatter(0, -90, 330, 95);
+scatter(0, -560, 380, 130);
+scatter(-450, -60, 190, 55);
+scatter(450, -60, 190, 55);
+scatter(0, 380, 300, 50);
+scatter(-330, -560, 200, 42);
+scatter(330, -560, 200, 42);
+
+const pines = treeSpots.filter(t => t.kind === 'pine');
+const leaves = treeSpots.filter(t => t.kind === 'leaf');
+function makeInstanced(geo, mat, spots, colorFn) {
+  const im = new THREE.InstancedMesh(geo, mat, spots.length);
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), pos = new THREE.Vector3(), sc = new THREE.Vector3();
+  const col = new THREE.Color();
+  spots.forEach((t, i) => {
+    q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.rot);
+    pos.set(t.x, groundY(t.x, t.z), t.z);
+    sc.set(t.s, t.s, t.s);
+    m4.compose(pos, q, sc);
+    im.setMatrixAt(i, m4);
+    if (colorFn) im.setColorAt(i, col.set(colorFn(t)));
+  });
+  im.castShadow = true;
+  scene.add(im);
+  return im;
+}
+const trunkG = new THREE.CylinderGeometry(0.34, 0.52, 2.6, 6); trunkG.translate(0, 1.3, 0);
+makeInstanced(trunkG, M.trunk, treeSpots);
+const mergeCones = list => {
+  let vc = 0, ic = 0;
+  for (const g of list) { vc += g.attributes.position.count; ic += g.index ? g.index.count : g.attributes.position.count; }
+  const pos = new Float32Array(vc * 3), nor = new Float32Array(vc * 3), uvs = new Float32Array(vc * 2), idx = [];
+  let vo = 0;
+  for (const g of list) {
+    const p = g.attributes.position, n = g.attributes.normal, t = g.attributes.uv;
+    const ix = g.index ?? { count: p.count, getX: i => i };
+    for (let i = 0; i < p.count; i++) {
+      pos[(vo + i) * 3] = p.getX(i); pos[(vo + i) * 3 + 1] = p.getY(i); pos[(vo + i) * 3 + 2] = p.getZ(i);
+      nor[(vo + i) * 3] = n.getX(i); nor[(vo + i) * 3 + 1] = n.getY(i); nor[(vo + i) * 3 + 2] = n.getZ(i);
+      uvs[(vo + i) * 2] = t.getX(i); uvs[(vo + i) * 2 + 1] = t.getY(i);
+    }
+    for (let i = 0; i < ix.count; i++) idx.push(ix.getX(i) + vo);
+    vo += p.count;
+  }
+  const g2 = new THREE.BufferGeometry();
+  g2.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g2.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  g2.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  g2.setIndex(idx);
+  return g2;
+};
+const pc1 = new THREE.ConeGeometry(2.9, 5.4, 7); pc1.translate(0, 2.4 + 2.7, 0);
+const pc2 = new THREE.ConeGeometry(2.05, 4.2, 7); pc2.translate(0, 2.4 + 5.9, 0);
+const pc3 = new THREE.ConeGeometry(1.25, 3.0, 7); pc3.translate(0, 2.4 + 8.3, 0);
+const pineG = mergeCones([pc1, pc2, pc3]);
+makeInstanced(pineG, M.leaf, pines, () => 0x3d5a3a);
+const leafG = (() => {
+  const c1 = new THREE.IcosahedronGeometry(2.2, 1); c1.translate(0, 2.4 + 3.2, 0);
+  const c2 = new THREE.IcosahedronGeometry(1.6, 1); c2.translate(1.4, 2.4 + 2.2, 0.7);
+  const c3 = new THREE.IcosahedronGeometry(1.5, 1); c3.translate(-1.2, 2.4 + 2.5, -0.8);
+  return mergeCones([c1, c2, c3]);
+})();
+makeInstanced(leafG, M.leaf, leaves, t => t.c);
+const shrubSpots = [];
+for (let i = 0; i < 260; i++) {
+  const x = (rng() - 0.5) * 820, z = (rng() - 0.5) * 980 - 90;
+  if (!treeOk(x, z)) continue;
+  shrubSpots.push({ x, z, s: 0.45 + rng() * 0.65, rot: rng() * 6.28 });
+}
+for (let i = 0; i < 320; i++) {
+  const a = rng() * Math.PI * 2, r = 8 + rng() * 78;
+  const x = 10 + Math.cos(a) * r, z = -470 + Math.sin(a) * r * 0.8;
+  if (!treeOk(x, z)) continue;
+  shrubSpots.push({ x, z, s: 0.7 + rng() * 1.0, rot: rng() * 6.28 });
+}
+for (let i = 0; i < 150; i++) {
+  const x = 10 + (rng() < 0.5 ? -1 : 1) * (7 + rng() * 30), z = -450 - rng() * 28;
+  shrubSpots.push({ x, z, s: 0.55 + rng() * 0.9, rot: rng() * 6.28 });
+}
+const shrubG = new THREE.IcosahedronGeometry(1, 0); shrubG.scale(1, 0.6, 1); shrubG.translate(0, 0.45, 0);
+makeInstanced(shrubG, new THREE.MeshStandardMaterial({ roughness: 1 }), shrubSpots,
+  () => { const c = new THREE.Color(); c.setHSL(0.25 + rng() * 0.07, 0.4 + rng() * 0.15, 0.22 + rng() * 0.1); return c; });
+

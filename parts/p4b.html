@@ -1,0 +1,137 @@
+/* ================= 낮/밤 ================= */
+let night = false;
+const GJLAMP = new THREE.PointLight(0xffd2a0, 0, 46, 2);
+GJLAMP.position.set(0, 7.5, 86);
+scene.add(GJLAMP);
+const GJLAMP2 = new THREE.PointLight(0xffd2a0, 0, 40, 2);
+GJLAMP2.position.set(0, 6.5, 62);
+scene.add(GJLAMP2);
+const _lv = new THREE.Vector3();
+const _v = new THREE.Vector3();
+function applyTime() {
+  document.body.classList.toggle('night', night);
+  if (night) {
+    M.pave.color.setHex(0x6b6e73);
+    for (const m of PATHMATS) m.color.setHex(0x63676d);
+  GJLAMP.intensity = 26;
+  GJLAMP2.intensity = 18;
+  M.pave.emissive.setHex(0x121009);
+  for (const m of PATHMATS) m.emissive.setHex(0x0a0908);
+    skyUni.top.value.set(0x0a1424);
+    skyUni.bot.value.set(0x24344a);
+    skyUni.sunCol.value.setRGB(0.4, 0.47, 0.68);
+    scene.fog.color.set(0x141e2b);
+    hemi.intensity = 1.3;
+    hemi.color.set(0x5a6c85);
+    hemi.groundColor.set(0x2b343d);
+    M.grass.emissive.setHex(0x151b13);
+    M.forest.emissive.setHex(0x151b13);
+    sun.intensity = 0.62;
+    sun.color.set(0x9db4d8);
+    renderer.toneMappingExposure = 1.1;
+    scene.environmentIntensity = 0.16;
+    M.water.uniforms.uSky.value.set(0x2e4358);
+    M.water.uniforms.uDeep.value.set(0x0e2731);
+    M.water.uniforms.uSun.value.set(0xcfdcf2);
+    stars.visible = stars2.visible = true;
+    moon.visible = true;
+    for (const c of clouds) c.visible = false;
+    for (const l of lamps) {
+      if (l.isPointLight) l.intensity = 340; else l.visible = true;
+    }
+    for (const l of inLamps) l.intensity = 210;
+    for (const m of PATHMATS) { m.emissive.setHex(0x241a10); m.emissiveIntensity = 0.35; }
+  } else {
+    M.pave.color.setHex(0xffffff);
+    for (const m of PATHMATS) m.userData.base ? m.color.copy(m.userData.base) : m.color.setHex(0xffffff);
+    GJLAMP.intensity = 0;
+    GJLAMP2.intensity = 0;
+    M.pave.emissive.setHex(0x000000);
+    for (const m of PATHMATS) m.emissive.setHex(0x000000);
+    M.grass.emissive.setHex(0x000000);
+    M.forest.emissive.setHex(0x000000);
+    skyUni.top.value.set(0x6ea6d8);
+    skyUni.bot.value.set(0xd9e7ef);
+    skyUni.sunCol.value.setRGB(1.0, 0.88, 0.7);
+    scene.fog.color.set(0xcfe0ea);
+    hemi.intensity = 0.95;
+    hemi.color.set(0xbfd4e6);
+    hemi.groundColor.set(0x59503f);
+    sun.intensity = 2.6;
+    sun.color.set(0xfff1da);
+    renderer.toneMappingExposure = 1.05;
+    scene.environmentIntensity = 0.42;
+    M.water.uniforms.uSky.value.set(0x9cc3d6);
+    M.water.uniforms.uDeep.value.set(0x17454d);
+    M.water.uniforms.uSun.value.set(0xfff1da);
+    stars.visible = stars2.visible = false;
+    moon.visible = false;
+    for (const c of clouds) c.visible = true;
+    for (const l of lamps) {
+      if (l.isPointLight) l.intensity = 0; else l.visible = false;
+    }
+    for (const l of inLamps) l.intensity = 0;
+    for (const m of PATHMATS) { m.emissive.setHex(0x000000); m.emissiveIntensity = 1; }
+  }
+}
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+applyTime();
+
+/* ================= 루프 ================= */
+const clock = new THREE.Clock();
+let readyFlag = false;
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  updatePlayer(dt);
+  sky.position.set(px, 0, pz);
+  sun.position.set(px + 190, 280, pz + 150);
+  sun.target.position.set(px, 0, pz);
+  sun.target.updateMatrixWorld();
+  if (toastT > 0) {
+    toastT -= dt;
+    if (toastT <= 0) toastEl.style.display = 'none';
+  }
+  infoT += dt;
+  if (infoT > 0.25) { infoT = 0; updateInfo(); }
+  drawMap();
+  M.water.uniforms.uTime.value = clock.elapsedTime;
+  for (const sp of labelGroup.children) {
+  const b = sp.userData;
+  sp.position.x = b.bx;
+  sp.position.z = b.bz;
+  const dh = Math.hypot(b.bx - camera.position.x, b.bz - camera.position.z);
+  const half = Math.tan(camera.fov * Math.PI / 360);
+  const e0 = Math.asin(camera.getWorldDirection(_lv).y);
+  const ang = Math.min(e0 + Math.atan(0.7 * half), 1.45);
+  sp.position.y = Math.min(b.by, camera.position.y + dh * Math.tan(ang));
+  const lk = Math.min(1.7, Math.max(0.55, dh / 55)) * (dh < 26 ? dh / 26 : 1);
+  sp.scale.set(22 * lk, 5.5 * lk, 1);
+  sp.material.opacity = dh > 110 ? 0 : Math.min(1, (110 - dh) / 30);
+  sp.visible = true;
+  _v.copy(sp.position).project(camera);
+  if (_v.z < 1 && isFinite(_v.x)) {
+    const W = renderer.domElement.width, H = renderer.domElement.height;
+    const sx = (_v.x * 0.5 + 0.5) * W, sy = (0.5 - _v.y * 0.5) * H;
+    if ((sx > W - 250 && sy < 290) || sy < 40 || sy > H * 0.8) sp.visible = false;
+  }
+}
+  for (const c of clouds) c.rotation.y = Math.atan2(camera.position.x - c.position.x, camera.position.z - c.position.z);
+  renderer.render(scene, camera);
+  if (!readyFlag) { readyFlag = true; window.__gbg.ready = true; }
+});
+
+window.__gbg = Object.assign(window.__gbg || {}, {
+  scene, camera, renderer, LANDMARKS, FOOT, POND, BRIDGE,
+  tp: i => gotoTP(i),
+  toggleNight: () => { night = !night; applyTime(); },
+});
+Object.defineProperty(window.__gbg, 'pos', { get: () => ({ x: px, y: py, z: pz, vx, vz, yaw }) });
+window.__gbg.ready = true;
+</script>
+</body>
+</html>

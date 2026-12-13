@@ -1,0 +1,701 @@
+/* ================= 지형 ================= */
+const MOUNDS = [
+  { x: 10, z: -486, h: 9, s: 22 },    //죽축정 뒤 언덕
+  { x: -220, z: -540, h: 7, s: 55 },
+  { x: 240, z: -530, h: 6, s: 50 },
+  { x: -380, z: -620, h: 24, s: 95 },
+  { x: 60, z: -680, h: 30, s: 120 },
+  { x: 420, z: -640, h: 22, s: 90 },
+  { x: -560, z: -420, h: 16, s: 80 },
+  { x: 580, z: -380, h: 14, s: 75 },
+  { x: 620, z: -60, h: 12, s: 70 },
+  { x: -640, z: -40, h: 10, s: 65 },
+];
+function groundY(x, z) {
+  let y = 0;
+  for (const m of MOUNDS) {
+    const dx = x - m.x, dz = z - m.z;
+    y += m.h * Math.exp(-(dx * dx + dz * dz) / (2 * m.s * m.s));
+  }
+  return y;
+}
+
+/* ================= 충돌·연못 레지스트리 ================= */
+const FOOT = [];   // {x,z,hw,hd}-axis-aligned rects
+const POND = [];   // {x,z,rx,rz}
+const BRIDGE = []; // 다리 위로 물 위 통행 허용 {x,z,hw,hd}
+function onBridge(x, z) {
+  for (const b of BRIDGE) {
+    if (Math.abs(x - b.x) < b.hw && Math.abs(z - b.z) < b.hd) return true;
+  }
+  return false;
+}
+
+function place(obj, x, z, rotY = 0) {
+  obj.position.set(x, groundY(x, z), z);
+  obj.rotation.y = rotY;
+  scene.add(obj);
+  const cos = Math.cos(rotY), sin = Math.sin(rotY);
+  for (const f of obj.userData.foots || []) {
+    const wx = x + f.ox * cos + f.oz * sin;
+    const wz = z - f.ox * sin + f.oz * cos;
+    const swap = Math.abs(sin) > 0.5;
+    FOOT.push({ x: wx, z: wz, hw: swap ? f.hd : f.hw, hd: swap ? f.hw : f.hd });
+  }
+  return obj;
+}
+
+/* ================= 지오메트리 빌더 ================= */
+const v2 = (x, y) => new THREE.Vector2(x, y);
+
+function hipRoof(w, d, h, opt = {}) {
+  const { over = 2.6, ridgeR = 0.45, up = 1.0, curve = 2.8 } = opt;
+  const hw = w / 2 + over, hd = d / 2 + over;
+  const hr = Math.max(1.2, (w / 2) * ridgeR);
+  const drop = 0.12 * h;
+  const g = new THREE.Group();
+  const NS = 30, NT = 18;
+  function slope(eA, eB, rA, rB) {
+    const pos = [], uv = [], idx = [];
+    const elen = eA.distanceTo(eB);
+    for (let i = 0; i <= NS; i++) {
+      const s = i / NS;
+      const ex = eA.x + (eB.x - eA.x) * s, ez = eA.y + (eB.y - eA.y) * s;
+      const rx = rA.x + (rB.x - rA.x) * s, rz = rA.y + (rB.y - rA.y) * s;
+      const corner = Math.pow(Math.abs(s - 0.5) * 2, 3.2);
+      for (let j = 0; j <= NT; j++) {
+        const t = j / NT;
+        pos.push(ex + (rx - ex) * t, h * Math.pow(t, curve) + (up * 0.95 + w * 0.012) * corner * Math.pow(1 - t, 2) - drop * Math.pow(1 - t, 3), ez + (rz - ez) * t);
+        uv.push((s * elen) / 4.2, (t * h) / 3);
+      }
+    }
+    for (let i = 0; i < NS; i++) for (let j = 0; j < NT; j++) {
+      const a = i * (NT + 1) + j, b = a + NT + 1;
+      idx.push(a, b, a + 1, b, b + 1, a + 1);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    const m = new THREE.Mesh(geo, M.tile);
+    m.castShadow = true;
+    const sm = new THREE.Mesh(geo, M.soffit);
+    sm.position.y = -0.13;
+    const sg = new THREE.Group();
+    sg.add(m, sm);
+    return sg;
+  }
+  g.add(slope(v2(-hw, hd), v2(hw, hd), v2(-hr, 0), v2(hr, 0)));
+  g.add(slope(v2(hw, -hd), v2(-hw, -hd), v2(hr, 0), v2(-hr, 0)));
+  g.add(slope(v2(-hw, -hd), v2(-hw, hd), v2(-hr, 0), v2(-hr, 0)));
+  g.add(slope(v2(hw, hd), v2(hw, -hd), v2(hr, 0), v2(hr, 0)));
+  const capG = new THREE.CylinderGeometry(0.62, 0.62, hr * 2 + 1.4, 8, 1);
+  capG.rotateZ(Math.PI / 2); capG.scale(1, 0.85, 1);
+  const cap = new THREE.Mesh(capG, M.ridge);
+  cap.position.y = h + 0.16; cap.castShadow = true;
+  g.add(cap);
+  for (const sx of [-1, 1]) {
+    const ch = new THREE.Mesh(new THREE.ConeGeometry(0.5, 1.25, 6), M.ridge);
+    ch.position.set(sx * (hr + 0.55), h + 0.52, 0);
+    ch.rotation.z = sx * -0.35; ch.castShadow = true;
+    g.add(ch);
+  }
+  const rw = hw * 2, rd = hd * 2;
+  for (const sz of [-1, 1]) {
+    const f = new THREE.Mesh(new THREE.BoxGeometry(rw + 0.2, 0.32, 0.16), M.wood);
+    f.position.set(0, -0.08 - drop, sz * (hd + 0.04)); f.castShadow = true; g.add(f);
+    const f2 = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.32, rd + 0.2), M.wood);
+    f2.position.set(sz * (hw + 0.04), -0.08 - drop, 0); f2.castShadow = true; g.add(f2);
+  }
+  const nx = Math.floor((rw - 1) / 0.9), nz = Math.floor((rd - 1) / 0.9);
+  const rInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.06, 0.06, 0.6, 6), M.wood, (nx + 1) * 2 + (nz + 1) * 2);
+  const m4 = new THREE.Matrix4(), qt = new THREE.Quaternion(), pv = new THREE.Vector3(), sc = new THREE.Vector3(1, 1, 1);
+  let ri = 0;
+  for (let i = 0; i <= nx; i++) {
+    const u = -rw / 2 + 0.5 + (rw - 1) * i / nx;
+    qt.setFromEuler(new THREE.Euler(Math.PI / 2, 0, 0));
+    for (const sz of [-1, 1]) { pv.set(u, -0.2 - drop, sz * (hd + 0.1)); m4.compose(pv, qt, sc); rInst.setMatrixAt(ri++, m4); }
+  }
+  for (let i = 0; i <= nz; i++) {
+    const u = -rd / 2 + 0.5 + (rd - 1) * i / nz;
+    qt.setFromEuler(new THREE.Euler(0, 0, Math.PI / 2));
+    for (const sx of [-1, 1]) { pv.set(sx * (hw + 0.1), -0.2 - drop, u); m4.compose(pv, qt, sc); rInst.setMatrixAt(ri++, m4); }
+  }
+  rInst.castShadow = true;
+  g.add(rInst);
+  return g;
+}
+
+const colGeo = new THREE.CylinderGeometry(0.42, 0.47, 1, 10);
+colGeo.translate(0, 0.5, 0);
+const colBaseGeo = new THREE.CylinderGeometry(0.6, 0.66, 0.35, 10);
+function column(parent, x, z, h, withBase = true) {
+  const m = new THREE.Mesh(colGeo, M.wood);
+  m.scale.y = h; m.position.set(x, 0, z); m.castShadow = true;
+  parent.add(m);
+  if (withBase) {
+    const b = new THREE.Mesh(colBaseGeo, M.stonePost);
+    b.position.set(x, 0.17, z);
+    parent.add(b);
+  }
+  return m;
+}
+
+function balustrade(parent, w, d, y, h = 1.05) {
+  const pts = [];
+  const nx = Math.max(4, Math.round(w / 0.95)), nz = Math.max(4, Math.round(d / 0.95));
+  for (let i = 0; i <= nx; i++) { const x = -w / 2 + (w * i) / nx; pts.push([x, -d / 2], [x, d / 2]); }
+  for (let i = 1; i < nz; i++) { const z = -d / 2 + (d * i) / nz; pts.push([-w / 2, z], [w / 2, z]); }
+  const inst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.14, h, 0.14), M.stonePost, pts.length);
+  const m4 = new THREE.Matrix4();
+  pts.forEach(([x, z], i) => inst.setMatrixAt(i, m4.makeTranslation(x, y + h / 2 - 0.05, z)));
+  inst.castShadow = true;
+  parent.add(inst);
+  const r1 = new THREE.Mesh(new THREE.BoxGeometry(w + 0.2, 0.16, 0.22), M.stonePost); r1.position.set(0, y + h, -d / 2);
+  const r2 = r1.clone(); r2.position.z = d / 2;
+  const m1 = new THREE.Mesh(new THREE.BoxGeometry(w + 0.2, 0.1, 0.16), M.stonePost); m1.position.set(0, y + h * 0.52, -d / 2);
+  const m2 = m1.clone(); m2.position.z = d / 2;
+  const r3 = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.16, d + 0.2), M.stonePost); r3.position.set(-w / 2, y + h, 0);
+  const r4 = r3.clone(); r4.position.x = w / 2;
+  const m3 = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.1, d + 0.2), M.stonePost); m3.position.set(-w / 2, y + h * 0.52, 0);
+  const m4r = m3.clone(); m4r.position.x = w / 2;
+  parent.add(r1, r2, r3, r4, m1, m2, m3, m4r);
+}
+
+const plaqueCache = new Map();
+function plaqueMat(text) {
+  if (plaqueCache.has(text)) return plaqueCache.get(text);
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 288;
+  const g = c.getContext('2d');
+  g.fillStyle = '#191410'; g.fillRect(0, 0, 1024, 288);
+  g.strokeStyle = '#c9a24a'; g.lineWidth = 14; g.strokeRect(10, 10, 1004, 268);
+  g.fillStyle = '#e7c56a'; g.font = '700 156px "Noto Sans KR","Pretendard",serif';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(text, 512, 152);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  const m = new THREE.MeshStandardMaterial({ map: t, roughness: .7 });
+  plaqueCache.set(text, m);
+  return m;
+}
+
+function stairs(parent, zOff, wTop, platH, depth = 2.3, n = 3, dir = 1) {
+  const rects = [];
+  const smat = M.stone.clone(); smat.color.setRGB(1.18, 1.16, 1.1);
+  for (let i = 0; i < n; i++) {
+    const top = platH * (1 - (i + 1) / (n + 1));
+    const wid = wTop + i * 2.4;
+    const st = new THREE.Mesh(new THREE.BoxGeometry(wid, top, depth), smat);
+    st.position.set(0, top / 2, zOff + dir * depth * (i + 0.5));
+    st.receiveShadow = st.castShadow = true;
+    parent.add(st);
+    rects.push({ ox: 0, oz: zOff + dir * depth * (i + 0.5), hw: wid / 2, hd: depth / 2, y: top });
+  }
+  const lt = (platH / (n + 1)) * 0.55;
+  const lw = wTop + (n - 1) * 2.4 + 3.4;
+  const land = new THREE.Mesh(new THREE.BoxGeometry(lw, lt, depth * 1.25), M.stone);
+  land.position.set(0, lt / 2 - 0.03, zOff + dir * (depth * n + depth * 0.62));
+  land.receiveShadow = true;
+  parent.add(land);
+  rects.push({ ox: 0, oz: zOff + dir * (depth * n + depth * 0.62), hw: lw / 2, hd: depth * 0.62, y: lt });
+  return rects;
+}
+
+function beam(len, hgt, dep) {
+  const mat = M.dan.clone();
+  mat.map = rep(M.dan.map, Math.max(1, len / 2.2), 1);
+  const m = new THREE.Mesh(new THREE.BoxGeometry(len, hgt, dep), mat);
+  m.castShadow = true;
+  return m;
+}
+
+/* 전각: 기단+난간+계단+기둥+벽+단청+팔작지붕 */
+function hall(o) {
+  const { w = 40, d = 26, wallH = 8, bays = 6, platH = 2.2, platW, platD, roofH, twoStory = false, doors = true, stairW } = o;
+  const g = new THREE.Group();
+  const pw = platW ?? w + 7, pd = platD ?? d + 7;
+  const pmat = M.stone.clone(); pmat.map = rep(stoneTex, Math.max(3, Math.round(pw / 2.6)), Math.max(2, Math.round(platH / 2.2)));
+  const plat = new THREE.Mesh(new THREE.BoxGeometry(pw, platH, pd), pmat);
+  plat.position.y = platH / 2;
+  plat.receiveShadow = plat.castShadow = true;
+  g.add(plat);
+  const capTex = rep(pathTex, Math.max(4, Math.round(pw / 3)), Math.max(3, Math.round(pd / 3)));
+  const cap = new THREE.Mesh(new THREE.PlaneGeometry(pw - 0.5, pd - 0.5), (() => { const cm = M.pave.clone(); cm.map = capTex; cm.color.setRGB(0.94, 0.93, 0.9); return cm; })());
+  cap.rotation.x = -Math.PI / 2;
+  cap.position.y = platH + 0.03;
+  cap.receiveShadow = true;
+  g.add(cap);
+  balustrade(g, pw - 0.7, pd - 0.7, platH);
+  const drY = platH + 1.31;
+  for (const [bw, bd, bx, bz] of [[pw - 0.36, 0.3, 0, -(pd - 0.7) / 2], [pw - 0.36, 0.3, 0, (pd - 0.7) / 2], [0.3, pd - 0.36, -(pw - 0.7) / 2, 0], [0.3, pd - 0.36, (pw - 0.7) / 2, 0]]) {
+    const db = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.22, bd), M.dan);
+    db.position.set(bx, drY, bz); g.add(db);
+  }
+  const foots0 = [];
+  const sPH = platH + 0.24;
+  const stW = stairW ?? Math.min(12, w * 0.35);
+  const stR = stairs(g, pd / 2, stW, sPH);
+  const stBR = stairs(g, -pd / 2, stW, sPH, 2.3, 3, -1);
+  const top = new THREE.Group();
+  top.position.y = platH;
+  g.add(top);
+  const nx = bays + 1;
+  for (let i = 0; i < nx; i++) {
+    const x = -w / 2 + (w * i) / (nx - 1);
+    column(top, x, d / 2 - 0.7, wallH);
+    column(top, x, -d / 2 + 0.7, wallH);
+  }
+  const nzSide = Math.max(2, Math.round(d / 7));
+  for (let i = 1; i < nzSide; i++) {
+    const z = -d / 2 + (d * i) / nzSide;
+    column(top, -w / 2 + 0.7, z, wallH);
+    column(top, w / 2 - 0.7, z, wallH);
+  }
+  const wh = wallH - 0.7;
+  const dh = wallH * 0.62;
+  if (doors) {
+    const dw0 = w * 0.72, sideW = (w - 1.7 - dw0) / 2, lintH = wh - dh;
+    const P = [
+      [w - 1.7, wh, 0.5, 0, wh / 2, -d / 2 + 0.85],
+      [0.5, wh, d - 1.7, -w / 2 + 0.85, wh / 2, 0],
+      [0.5, wh, d - 1.7, w / 2 - 0.85, wh / 2, 0],
+      [sideW, wh, 0.5, -(dw0 / 2 + sideW / 2), wh / 2, d / 2 - 0.85],
+      [sideW, wh, 0.5, dw0 / 2 + sideW / 2, wh / 2, d / 2 - 0.85],
+      [dw0, lintH, 0.5, 0, wh - lintH / 2, d / 2 - 0.85],
+    ];
+    for (const [pw2, ph2, pd2, px, py, pz] of P) {
+      const pm = new THREE.Mesh(new THREE.BoxGeometry(pw2, ph2, pd2), (() => { const m = M.plaster.clone(); m.map = rep(plasterTex, Math.max(2, Math.round(pw2 / 7)), Math.max(1, Math.round(ph2 / 3.5))); return m; })());
+      pm.position.set(px, py, pz);
+      pm.castShadow = pm.receiveShadow = true;
+      top.add(pm);
+    }
+  } else {
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(w - 1.7, wh, d - 1.7), (() => { const m = M.plaster.clone(); m.map = rep(plasterTex, Math.max(2, Math.round(w / 7)), Math.max(1, Math.round(wh / 3.5))); return m; })());
+    wall.position.y = wh / 2;
+    wall.castShadow = wall.receiveShadow = true;
+    top.add(wall);
+  }
+  if (doors) {
+    const nd = Math.max(4, bays + 1);
+    const dwv = (w * 0.72) / nd;
+    const om = nd >> 1;
+    for (let i = 0; i < nd; i++) {
+      const x = -w * 0.36 + dwv * (i + 0.5);
+      for (const sz of [1, -1]) {
+        const open = i === om || i === om - 1;
+        const leaf = new THREE.Mesh(new THREE.BoxGeometry(dwv - 0.12, dh, 0.14), M.door);
+        leaf.position.set(open ? x + dwv * 0.8 : x, dh / 2, sz * (d / 2 - (open ? 1.15 : 0.75)));
+        if (open) leaf.rotation.y = 1.1;
+        leaf.castShadow = true;
+        top.add(leaf);
+      }
+    }
+    const ifl = new THREE.Mesh(new THREE.BoxGeometry(w - 2.6, 0.24, d - 2.6), M.maru);
+    ifl.position.y = 0.12; ifl.receiveShadow = true;
+    top.add(ifl);
+    for (const ix of [-w * 0.3, w * 0.3]) for (const iz of [-d * 0.24, d * 0.24]) column(top, ix, iz, wallH - 1.4, false);
+    const iceil = new THREE.Mesh(new THREE.BoxGeometry(w - 2.6, 0.28, d - 2.6), M.woodDark);
+    iceil.position.y = wallH - 1.1;
+    top.add(iceil);
+    for (const bz of [-d * 0.2, d * 0.2]) {
+      const cb = new THREE.Mesh(new THREE.BoxGeometry(w - 2.6, 0.42, 0.42), M.woodDark);
+      cb.position.set(0, wallH - 1.45, bz);
+      top.add(cb);
+    }
+    if (o.throne === 'seat') {
+      const dai = new THREE.Mesh(new THREE.BoxGeometry(7.5, 0.6, 5), M.stonePost);
+      dai.position.set(0, 0.54, -d * 0.16); dai.castShadow = true; top.add(dai);
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.1, 2.2), M.woodDark);
+      seat.position.set(0, 1.4, -d * 0.16 - 0.4); seat.castShadow = true; top.add(seat);
+      const back = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.8, 0.3), M.wood);
+      back.position.set(0, 2.2, -d * 0.16 - 1.4); top.add(back);
+      const scr = new THREE.Mesh(new THREE.BoxGeometry(12, 5.2, 0.35), M.dan);
+      scr.position.set(0, 2.9, -d * 0.16 - 2.6); top.add(scr);
+    } else if (o.throne === 'desk') {
+      const desk = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.9, 2.2), M.woodDark);
+      desk.position.set(0, 0.7, -d * 0.2); desk.castShadow = true; top.add(desk);
+      for (const sx of [-1, 1]) {
+        const sh = new THREE.Mesh(new THREE.BoxGeometry(0.7, 4.6, d * 0.5), M.woodDark);
+        sh.position.set(sx * w * 0.36, 2.5, 0); top.add(sh);
+      }
+    }
+    if (o.throne === 'seat') foots0.push({ ox: 0, oz: -d * 0.16, hw: 3.9, hd: 2.7, y: platH + 0.24, block: true });
+    if (o.throne === 'desk') for (const sx of [-1, 1]) foots0.push({ ox: sx * w * 0.36, oz: 0, hw: 0.5, hd: d * 0.27, y: platH + 0.24, block: true });
+    if (o.warm) for (const ix of [-w * 0.28, w * 0.28]) {
+      const pl = new THREE.PointLight(0xffc890, 34, 55, 1.8);
+      pl.position.set(ix, wallH * 0.55, 0);
+      top.add(pl);
+    }
+    if (o.plaque) {
+      const plq = new THREE.Mesh(new THREE.BoxGeometry(Math.min(8.5, w * 0.22), 2.3, 0.28), plaqueMat(o.plaque));
+      plq.position.set(0, dh + 1.5, d / 2 - 0.3);
+      top.add(plq);
+    }
+  }
+  const bh = 1.15;
+  const bf = beam(w + 2.6, bh, 0.7); bf.position.set(0, wallH + bh / 2 - 0.2, d / 2 - 0.3);
+  const bb = bf.clone(); bb.position.z = -d / 2 + 0.3;
+  const bl = beam(d + 2.6, bh, 0.7); bl.rotation.y = Math.PI / 2; bl.position.set(-w / 2 + 0.3, wallH + bh / 2 - 0.2, 0);
+  const br = bl.clone(); br.position.x = w / 2 - 0.3;
+  top.add(bf, bb, bl, br);
+  const rh = roofH ?? wallH * 0.52;
+  const roof = hipRoof(w + 3.4, d + 3.4, rh, { over: 1.2, up: 0.7, curve: 4.2 });
+  const band = new THREE.Mesh(new THREE.BoxGeometry(w + 0.24, 1.15, d + 0.24), (() => { const bm = M.dan.clone(); bm.map = rep(danTex, 10, 1); return bm; })());
+  band.position.y = wallH - 1.5;
+  top.add(band);
+  roof.position.y = wallH + bh - 0.5;
+  top.add(roof);
+  if (twoStory) {
+    balustrade(top, w + 1.5, d + 1.5, wallH + bh - 0.9, 0.85);
+    const up = new THREE.Group();
+    up.position.y = wallH + bh + rh * 0.62;
+    const uw = w * 0.62, ud = d * 0.62, uh = 3.6;
+    const uw2 = new THREE.Mesh(new THREE.BoxGeometry(uw - 1.2, uh, ud - 1.2),
+      (() => { const m = M.dan.clone(); m.map = rep(danTex, 8, 2); return m; })());
+    uw2.position.y = uh / 2; up.add(uw2);
+    for (const ax of [(uw - 1.2) / 2 + 0.02, -(uw - 1.2) / 2 - 0.02]) {
+      const lpx = new THREE.Mesh(new THREE.BoxGeometry(0.12, uh * 0.62, ud - 2.6), M.door);
+      lpx.position.set(ax, uh * 0.5, 0);
+      up.add(lpx);
+    }
+    for (const az of [(ud - 1.2) / 2 + 0.02, -(ud - 1.2) / 2 - 0.02]) {
+      const lp = new THREE.Mesh(new THREE.BoxGeometry(uw - 1.6, uh * 0.62, 0.12), M.door);
+      lp.position.set(0, uh * 0.45, az); up.add(lp);
+    }
+    for (const ax of [(uw - 1.2) / 2 + 0.02, -(uw - 1.2) / 2 - 0.02]) {
+      const lp = new THREE.Mesh(new THREE.BoxGeometry(0.12, uh * 0.62, ud - 1.6), M.door);
+      lp.position.set(ax, uh * 0.45, 0); up.add(lp);
+    }
+    for (let i = 0; i <= 4; i++) {
+      const x = -uw / 2 + (uw * i) / 4;
+      column(up, x, ud / 2 - 0.5, uh, false);
+      column(up, x, -ud / 2 + 0.5, uh, false);
+    }
+    const ub = beam(uw + 2, 0.9, 0.6); ub.position.set(0, uh + 0.3, ud / 2 - 0.25);
+    const ub2 = ub.clone(); ub2.position.z = -ud / 2 + 0.25;
+    up.add(ub, ub2);
+    const ur = hipRoof(uw + 3, ud + 3, rh * 0.8, { over: 1.25, ridgeR: 0.5 });
+    ur.position.y = uh + 0.8;
+    up.add(ur);
+    top.add(up);
+  }
+  const dw0 = w * 0.72, sideW = (w - 1.7 - dw0) / 2;
+  const foots = [...foots0, { ox: 0, oz: 0, hw: pw / 2 + 0.4, hd: pd / 2 + 0.4, y: platH + 0.24 }, ...stR, ...stBR];
+  if (doors) {
+    foots.push(
+      { ox: -(w / 2 - 0.85), oz: 0, hw: 0.45, hd: (d - 1.7) / 2, y: platH, block: true },
+      { ox: (w / 2 - 0.85), oz: 0, hw: 0.45, hd: (d - 1.7) / 2, y: platH, block: true },
+      { ox: -(dw0 / 2 + sideW / 2), oz: d / 2 - 0.85, hw: sideW / 2, hd: 0.4, y: platH, block: true },
+      { ox: (dw0 / 2 + sideW / 2), oz: d / 2 - 0.85, hw: sideW / 2, hd: 0.4, y: platH, block: true },
+      { ox: -(dw0 / 2 + sideW / 2), oz: -d / 2 + 0.85, hw: sideW / 2, hd: 0.4, y: platH, block: true },
+      { ox: (dw0 / 2 + sideW / 2), oz: -d / 2 + 0.85, hw: sideW / 2, hd: 0.4, y: platH, block: true },
+      { ox: -w * 0.3, oz: d * 0.24, hw: 0.5, hd: 0.5, y: platH, block: true },
+      { ox: w * 0.3, oz: d * 0.24, hw: 0.5, hd: 0.5, y: platH, block: true },
+      { ox: -w * 0.3, oz: -d * 0.24, hw: 0.5, hd: 0.5, y: platH, block: true },
+      { ox: w * 0.3, oz: -d * 0.24, hw: 0.5, hd: 0.5, y: platH, block: true },
+    );
+  } else {
+    foots.push({ ox: 0, oz: 0, hw: (w - 1.7) / 2, hd: (d - 1.7) / 2, y: platH, block: true });
+  }
+  g.userData.foots = foots;
+  return g;
+}
+
+function gateFoots(w, d, openings) {
+  const sorted = [...openings].sort((a, b) => a.x - b.x);
+  const rects = [];
+  let prev = -w / 2;
+  for (const o of sorted) {
+    if (o.x - o.hw > prev) rects.push({ ox: (prev + o.x - o.hw) / 2, oz: 0, hw: (o.x - o.hw - prev) / 2, hd: d / 2 });
+    prev = o.x + o.hw;
+  }
+  if (w / 2 > prev) rects.push({ ox: (prev + w / 2) / 2, oz: 0, hw: (w / 2 - prev) / 2, hd: d / 2 });
+  return rects.filter(r => r.hw > 0.3);
+}
+
+/* 문: 석기단+아치+상층 문루 */
+function gate(o) {
+  const { w = 44, d = 16, bays = 5, platH = 5.5, platD, wallH = 7.5, openings = [], roofH } = o;
+  const pd = platD ?? d + 5;
+  const g = new THREE.Group();
+  const base = new THREE.Mesh(new THREE.BoxGeometry(w, platH, pd), M.stone);
+  base.position.y = platH / 2; base.castShadow = base.receiveShadow = true;
+  g.add(base);
+  for (const ox of openings) {
+    const ow = 5.0, oh = 2.6;
+    const hole = new THREE.Mesh(new THREE.BoxGeometry(ow, oh, pd + 0.6), M.tunnel);
+    hole.position.set(ox, oh / 2, 0);
+    g.add(hole);
+    const arch = new THREE.Mesh(new THREE.CylinderGeometry(ow / 2, ow / 2, pd + 0.6, 14, 1, false, Math.PI / 2, Math.PI), M.tunnel);
+    arch.rotation.x = Math.PI / 2;
+    arch.position.set(ox, oh, 0);
+    g.add(arch);
+    for (const sx of [-1, 1]) {
+      const jm = new THREE.Mesh(new THREE.BoxGeometry(0.55, oh, pd + 0.8), M.stone);
+      jm.position.set(ox + sx * (ow / 2 + 0.28), oh / 2, 0);
+      jm.castShadow = true;
+      g.add(jm);
+    }
+    const fl = new THREE.Mesh(new THREE.BoxGeometry(ow, 0.22, pd + 1.2), M.pave);
+    fl.position.set(ox, 0.11, 0); fl.receiveShadow = true;
+    g.add(fl);
+  }
+  const wingR = [];
+  if (o.okeye) {
+    for (const sx of [-1, 1]) {
+      const wing = new THREE.Mesh(new THREE.BoxGeometry(1.6, platH * 0.55, 7.5), M.stone);
+      wing.position.set(sx * 9, platH * 0.275, pd / 2 + 3.6);
+      wing.castShadow = wing.receiveShadow = true;
+      g.add(wing);
+      wingR.push({ ox: sx * 9, oz: pd / 2 + 3.6, hw: 0.8, hd: 3.75, y: platH * 0.55, block: true });
+    }
+  }
+  const top = new THREE.Group();
+  top.position.y = platH;
+  g.add(top);
+  const nx = bays + 1;
+  for (let i = 0; i < nx; i++) {
+    const x = -w / 2 + 2 + ((w - 4) * i) / (nx - 1);
+    column(top, x, d / 2 - 0.7, wallH);
+    column(top, x, -d / 2 + 0.7, wallH);
+  }
+  for (const sx of [-1, 1]) {
+    const bw = ((w - 4) / bays) * 0.92;
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(bw, wallH - 0.8, d - 2.4), (() => { const m = M.plaster.clone(); m.map = rep(plasterTex, Math.max(2, Math.round(bw / 7)), 1); return m; })());
+    wall.position.set(sx * (w / 2 - 2 - bw / 2 + 1), (wallH - 0.8) / 2, 0);
+    wall.castShadow = true;
+    top.add(wall);
+  }
+  const bh = 1.1;
+  const bf = beam(w + 1.6, bh, 0.7); bf.position.set(0, wallH + bh / 2 - 0.2, d / 2 - 0.3);
+  const bb = bf.clone(); bb.position.z = -d / 2 + 0.3;
+  top.add(bf, bb);
+  if (o.balcony) balustrade(top, w - 0.4, d - 0.4, wallH * 0.5, 1.0);
+  if (o.plaque) {
+    const plq = new THREE.Mesh(new THREE.BoxGeometry(Math.min(9, w * 0.22), 2.4, 0.3), plaqueMat(o.plaque));
+    plq.position.set(0, wallH - 1.7, d / 2 - 0.3);
+    top.add(plq);
+  }
+  const rh = roofH ?? wallH * 0.55;
+  const roof = hipRoof(w + 3, d + 3, rh, { over: 1.7 });
+  roof.position.y = wallH + bh - 0.45;
+  top.add(roof);
+  const gs = gateFoots(w, pd, openings.map(ox => ({ x: ox, hw: 2.9 })));
+  g.userData.foots = [...gs.map(r => ({ ...r, y: platH, block: true })), ...wingR];
+  return g;
+}
+
+/* 담장: 황토+석기단+와마루 */
+function wallSeg(x1, z1, x2, z2) {
+  const len = Math.hypot(x2 - x1, z2 - z1);
+  const cx = (x1 + x2) / 2, cz = (z1 + z2) / 2;
+  const horiz = Math.abs(x2 - x1) > Math.abs(z2 - z1);
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.BoxGeometry(horiz ? len : 2.2, 4.4, horiz ? 2.2 : len), (() => { const m = M.plaster.clone(); m.map = rep(plasterTex, Math.max(1, Math.round(len / 7)), 1); return m; })());
+  body.position.y = 1.2 + 2.2; body.castShadow = body.receiveShadow = true;
+  g.add(body);
+  const bs = new THREE.Mesh(new THREE.BoxGeometry(horiz ? len : 2.7, 1.4, horiz ? 2.7 : len), M.stone);
+  bs.position.y = 0.7; bs.castShadow = true;
+  g.add(bs);
+  const cap = new THREE.Mesh(new THREE.BoxGeometry(horiz ? len + 0.4 : 3.1, 0.55, horiz ? 3.1 : len + 0.4), M.ridge);
+  cap.position.y = 1.2 + 4.4 + 0.25; cap.castShadow = true;
+  g.add(cap);
+  const nPost = Math.max(2, Math.round(len / 9));
+  for (let i = 0; i <= nPost; i++) {
+    const o = -len / 2 + (len * i) / nPost + (i > 0 && i < nPost ? (rng() - 0.5) * 0.6 : 0);
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.55, 4.9, 0.55), M.stone);
+    post.position.set(horiz ? o : 0, 1.2 + 2.45, horiz ? 0 : o);
+    post.castShadow = true;
+    g.add(post);
+  }
+  g.position.set(cx, groundY(cx, cz), cz);
+  scene.add(g);
+  FOOT.push({ x: cx, z: cz, hw: horiz ? len / 2 : 1.5, hd: horiz ? 1.5 : len / 2 });
+  return g;
+}
+
+function pond(cx, cz, rx, rz) {
+  const bed = new THREE.Mesh(new THREE.CircleGeometry(1, 40), M.waterBed);
+  bed.rotation.x = -Math.PI / 2;   bed.scale.set(rx * 1.02, rz * 1.02, 1);
+  bed.position.set(cx, 0.03, cz);
+  scene.add(bed);
+  const w = new THREE.Mesh(new THREE.CircleGeometry(1, 40), M.water);
+  w.rotation.x = -Math.PI / 2; w.scale.set(rx, rz, 1);
+  w.position.set(cx, 0.14, cz);
+  scene.add(w);
+  const rimMat = M.stone.clone(); rimMat.map = rep(stoneTex, 72, 2); rimMat.color.set(0x8d8a82);
+  const rim = new THREE.Mesh(new THREE.RingGeometry(0.988, 1.011, 96), rimMat);
+  rim.rotation.x = -Math.PI / 2; rim.scale.set(rx, rz, 1);
+  rim.position.set(cx, 0.19, cz);
+  rim.receiveShadow = true;
+  scene.add(rim);
+  const foam = new THREE.Mesh(new THREE.RingGeometry(1.004, 1.04, 96),
+    new THREE.MeshBasicMaterial({ color: 0xd8e4e0, transparent: true, opacity: 0.38, depthWrite: false }));
+  foam.rotation.x = -Math.PI / 2; foam.scale.set(rx, rz, 1);
+  foam.position.set(cx, 0.17, cz);
+  scene.add(foam);
+  const p1r = (() => {
+  const blades = [];
+  for (let b = 0; b < 5; b++) {
+    const c = new THREE.ConeGeometry(0.05, 1.0, 4, 1);
+    c.translate(0, 0.5, 0);
+    c.rotateZ((b - 2) * 0.17);
+    c.rotateY(b * 1.26);
+    blades.push(c);
+  }
+  return blades;
+})();
+  const reedG = (list => {
+    let vc = 0, ic = 0;
+    for (const g of list) { vc += g.attributes.position.count; ic += g.index.count; }
+    const pos = new Float32Array(vc * 3), nor = new Float32Array(vc * 3), uvs = new Float32Array(vc * 2), idx = [];
+    let vo = 0;
+    for (const g of list) {
+      const p = g.attributes.position, n = g.attributes.normal, t = g.attributes.uv, ix = g.index;
+      for (let i = 0; i < p.count; i++) {
+        pos[(vo + i) * 3] = p.getX(i); pos[(vo + i) * 3 + 1] = p.getY(i); pos[(vo + i) * 3 + 2] = p.getZ(i);
+        nor[(vo + i) * 3] = n.getX(i); nor[(vo + i) * 3 + 1] = n.getY(i); nor[(vo + i) * 3 + 2] = n.getZ(i);
+        uvs[(vo + i) * 2] = t.getX(i); uvs[(vo + i) * 2 + 1] = t.getY(i);
+      }
+      for (let i = 0; i < ix.count; i++) idx.push(ix.getX(i) + vo);
+      vo += p.count;
+    }
+    const g2 = new THREE.BufferGeometry();
+    g2.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g2.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+    g2.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    g2.setIndex(idx);
+    return g2;
+  })(p1r);
+  const reeds = new THREE.InstancedMesh(reedG,
+    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, side: THREE.DoubleSide }), 340);
+  const rm4 = new THREE.Matrix4(), rp = new THREE.Vector3(), rq = new THREE.Quaternion(), rs = new THREE.Vector3();
+  const rc = new THREE.Color();
+  let ri = 0;
+  for (let i = 0; i < 40; i++) {
+    const a = (i / 40) * Math.PI * 2 + rng() * 0.08;
+    const den = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(a * 6.1 + cx * 0.13 + cz * 0.07));
+    if (rng() > den) continue;
+    const ox = cx + Math.cos(a) * rx * 1.0, oz = cz + Math.sin(a) * rz * 1.0;
+    for (let k = 0; k < 2; k++) {
+      const s = 0.4 + rng() * 0.45;
+      rp.set(ox + (rng() - 0.5) * 1.1, groundY(ox, oz) - 0.12, oz + (rng() - 0.5) * 1.1);
+      rq.setFromEuler(new THREE.Euler((rng() - 0.5) * 0.3, rng() * 6.28, (rng() - 0.5) * 0.3));
+      rs.set(s * 0.9, s * 1.25, s * 0.9);
+      rm4.compose(rp, rq, rs); reeds.setMatrixAt(ri, rm4);
+      reeds.setColorAt(ri, rc.setHSL(0.12 + rng() * 0.05, 0.4 + rng() * 0.15, 0.24 + rng() * 0.1));
+      ri++;
+    }
+  }
+  reeds.count = ri;
+  reeds.castShadow = true;
+  scene.add(reeds);
+  POND.push({ x: cx, z: cz, rx, rz });
+  return w;
+}
+
+function pathStrip(x1, z1, x2, z2, wid = 8) {
+  const len = Math.hypot(x2 - x1, z2 - z1);
+  const geo = new THREE.PlaneGeometry(len, wid, Math.max(8, Math.round(len / 8)), 1);
+  geo.rotateX(-Math.PI / 2);
+  const p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const wx = x1 + (p.getX(i) / len) * (x2 - x1);
+    const wz = z1 + (p.getZ(i) / len) * (z2 - z1);
+    p.setY(i, groundY(wx, wz) + 0.07);
+  }
+  geo.computeVertexNormals();
+  const pm = M.path.clone();
+  const wide = wid >= 9;
+  pm.color.setRGB(wide ? 1.02 : 1.28, wide ? 1.0 : 1.3, wide ? 1.04 : 1.38);
+  pm.userData.base = pm.color.clone();
+  PATHMATS.push(pm);
+  pm.map = rep(wide ? paveTex : pathTex, Math.max(2, Math.round(len / 3.5)), Math.max(1, Math.round(wid / 3.5)));
+  const m = new THREE.Mesh(geo, pm);
+  m.position.set((x1 + x2) / 2, 0, (z1 + z2) / 2);
+  m.rotation.y = -Math.atan2(z2 - z1, x2 - x1);
+  m.receiveShadow = true;
+  scene.add(m);
+  return m;
+}
+
+/* 정자: 석기단+기둥+난간+팔작지붕 */
+function pavilion(o) {
+  const { w = 12, d = 12, wallH = 4.6, platH: platH0 = 1.2, roofH: roofH0 = 3.6, sides = 4 } = o;
+  const { over: rOver = 1.1, up: rUp = 0.5, curve: rCurve = 2.8 } = o;
+  const platH = platH0, roofH = roofH0;
+  const g = new THREE.Group();
+  const plat = new THREE.Mesh(new THREE.BoxGeometry(w, platH, d),
+    (() => { const m = M.stone.clone(); m.map = rep(stoneTex, Math.max(3, Math.round(w / 2.6)), 2); m.emissive.setHex(0x2a2218); m.emissiveIntensity = .9; return m; })());
+  plat.position.y = platH / 2; plat.castShadow = plat.receiveShadow = true;
+  g.add(plat);
+  const skirt = new THREE.Mesh(new THREE.BoxGeometry(w + 1.2, platH + 0.8, d + 1.2), M.stone);
+  skirt.position.y = (platH + 0.8) / 2 - 0.8; skirt.castShadow = skirt.receiveShadow = true;
+  g.add(skirt);
+  const stR = stairs(g, d / 2, Math.min(6, w * 0.5), platH, 1.4, 2);
+  const top = new THREE.Group(); top.position.y = platH; g.add(top);
+  const fl = new THREE.Mesh(new THREE.BoxGeometry(w - 1.2, 0.18, d - 1.2), M.pave);
+  fl.position.y = 0.09; fl.receiveShadow = true; top.add(fl);
+  const pts = [];
+  for (let i = 0; i < sides; i++) {
+    const a = (i / sides) * Math.PI * 2 + Math.PI / sides;
+    pts.push([Math.cos(a) * (w / 2 - 0.8), Math.sin(a) * (d / 2 - 0.8)]);
+  }
+  for (const [x, z] of pts) column(top, x, z, wallH, false);
+  for (let i = 0; i < sides; i++) {
+    const [x0, z0] = pts[i], [x1, z1] = pts[(i + 1) % sides];
+    const len = Math.hypot(x1 - x0, z1 - z0);
+    const ry = -Math.atan2(z1 - z0, x1 - x0);
+    const bm = beam(len + 0.6, 0.7, 0.5);
+    bm.position.set((x0 + x1) / 2, wallH + 0.2, (z0 + z1) / 2);
+    bm.rotation.y = ry;
+    top.add(bm);
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(len - 0.9, 0.16, 0.22), M.wood);
+    rail.position.set((x0 + x1) / 2, 0.62, (z0 + z1) / 2);
+    rail.rotation.y = ry;
+    top.add(rail);
+    for (const t of [0.25, 0.75]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.62, 0.16), M.wood);
+      post.position.set(x0 + (x1 - x0) * t, 0.31, z0 + (z1 - z0) * t);
+      top.add(post);
+    }
+  }
+  const roof = hipRoof(w + 2, d + 2, roofH, { over: rOver, ridgeR: 0.5, up: rUp, curve: rCurve });
+  roof.position.y = wallH + 0.6;
+  top.add(roof);
+  const fin = new THREE.Mesh(new THREE.SphereGeometry(0.5, 8, 8), M.ridge);
+  fin.position.y = wallH + 0.6 + roofH + 0.3;
+  top.add(fin);
+  const foots = [{ ox: 0, oz: 0, hw: w / 2, hd: d / 2, y: platH + 0.18 }, ...stR];
+  for (const [x, z] of pts) foots.push({ ox: x, oz: z, hw: 0.5, hd: 0.5, y: platH, block: true });
+  g.userData.foots = foots;
+  return g;
+}
+
+/* 마루·광장 포장 */
+function apron(x, z, w, d) {
+  const ag = new THREE.PlaneGeometry(w, d, Math.max(6, Math.round(w / 6)), Math.max(6, Math.round(d / 6)));
+  {
+    const pp = ag.attributes.position;
+    const ac = new Float32Array(pp.count * 3);
+    const ah = (a, b) => { const s = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return s - Math.floor(s); };
+    const acol = new THREE.Color();
+    for (let i = 0; i < pp.count; i++) {
+      acol.setHSL(0.1 + ah(pp.getX(i) * 0.9, pp.getY(i) * 0.9) * 0.02, 0.04 + ah(pp.getX(i) * 2.2, pp.getY(i) * 1.7) * 0.03,
+        0.99 + (ah(pp.getX(i) * 3.1, pp.getY(i) * 2.6) - 0.5) * 0.03);
+      ac[i * 3] = acol.r; ac[i * 3 + 1] = acol.g; ac[i * 3 + 2] = acol.b;
+    }
+    ag.setAttribute('color', new THREE.BufferAttribute(ac, 3));
+  }
+  const m = new THREE.Mesh(ag, M.pave.clone());
+  m.material.polygonOffset = true; m.material.polygonOffsetFactor = 1; m.material.polygonOffsetUnits = 1;
+  m.material.color.setRGB(1.04, 1.02, 0.98);
+  m.material.vertexColors = true;
+  m.material.map = rep(pathTex, Math.max(2, Math.round(w / 2.2)), Math.max(1, Math.round(d / 2.2)));
+  m.rotation.x = -Math.PI / 2;
+  m.position.set(x, groundY(x, z) + 0.05, z);
+  m.receiveShadow = true;
+  scene.add(m);
+  return m;
+}

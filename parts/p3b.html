@@ -1,0 +1,218 @@
+/* ================= 경회루 (2층 누각) ================= */
+function gyeonghoeru() {
+  const g = new THREE.Group();
+  const pw = 58, pd = 42, ph = 5.5;
+  const pmat = M.stone.clone(); pmat.map = rep(stoneTex, 10, 3);
+  const plat = new THREE.Mesh(new THREE.BoxGeometry(pw - 2.6, ph, pd - 2.6), pmat);
+  plat.position.y = ph / 2; plat.castShadow = plat.receiveShadow = true;
+  g.add(plat);
+  const sk = new THREE.Mesh(new THREE.BoxGeometry(pw + 3.2, 1.7, pd + 3.2), pmat);
+  sk.position.y = 0.85; sk.receiveShadow = sk.castShadow = true;
+  g.add(sk);
+  const skw = new THREE.Mesh(new THREE.BoxGeometry(pw + 7, 0.45, pd + 7), M.stone);
+  skw.position.y = 0.22; skw.receiveShadow = true;
+  g.add(skw);
+  balustrade(g, pw - 3.4, pd - 3.4, ph);
+  const stR = stairs(g, (pd - 2.6) / 2, 12, ph + 0.14, 2.3, 7);
+  const t1 = new THREE.Group(); t1.position.y = ph; g.add(t1);
+  const w1 = 42, d1 = 28, h1 = 4.6;
+  for (let i = 0; i <= 5; i++) {
+    const x = -w1 / 2 + (w1 * i) / 5;
+    column(t1, x, d1 / 2 - 0.6, h1, false);
+    column(t1, x, -d1 / 2 + 0.6, h1, false);
+  }
+  for (let i = 1; i < 3; i++) {
+    const z = -d1 / 2 + (d1 * i) / 3;
+    column(t1, -w1 / 2 + 0.6, z, h1, false);
+    column(t1, w1 / 2 - 0.6, z, h1, false);
+  }
+  const fl1 = new THREE.Mesh(new THREE.BoxGeometry(w1, 0.14, d1), M.maru);
+  fl1.position.y = 0.07; fl1.receiveShadow = true;
+  t1.add(fl1);
+  for (const bz of [-(d1 / 2 - 3.2), d1 / 2 - 3.2]) {
+    const bn = new THREE.Mesh(new THREE.BoxGeometry(w1 - 8, 0.5, 1.0), M.wood);
+    bn.position.set(0, 0.39, bz); bn.castShadow = true;
+    t1.add(bn);
+  }
+  for (const ix of [-w1 * 0.25, w1 * 0.25]) {
+    const pl = new THREE.PointLight(0xffc890, 30, 46, 1.8);
+    pl.position.set(ix, h1 * 0.6, 0);
+    t1.add(pl);
+  }
+  const bf1 = beam(w1 + 2.4, 1.0, 0.7); bf1.position.set(0, h1 + 0.2, d1 / 2 - 0.3);
+  const bb1 = bf1.clone(); bb1.position.z = -d1 / 2 + 0.3;
+  const bl1 = beam(d1 + 2.4, 1.0, 0.7); bl1.rotation.y = Math.PI / 2; bl1.position.set(-w1 / 2 + 0.3, h1 + 0.2, 0);
+  const br1 = bl1.clone(); br1.position.x = w1 / 2 - 0.3;
+  t1.add(bf1, bb1, bl1, br1);
+  const lr = hipRoof(w1 + 4, d1 + 4, 3.6, { over: 1.7, ridgeR: 0.55 });
+  lr.position.y = h1 + 0.9;
+  t1.add(lr);
+  balustrade(t1, w1 + 2, d1 + 2, h1 + 0.5, 0.9);
+  const t2 = new THREE.Group(); t2.position.y = ph + h1 + 4.6; g.add(t2);
+  const w2 = 28, d2 = 19, h2 = 3.6;
+  const wl2 = new THREE.Mesh(new THREE.BoxGeometry(w2 - 1.6, h2, d2 - 1.6), M.plaster);
+  wl2.position.y = h2 / 2; wl2.castShadow = true;
+  t2.add(wl2);
+  for (let i = 0; i <= 3; i++) {
+    const x = -w2 / 2 + (w2 * i) / 3;
+    column(t2, x, d2 / 2 - 0.5, h2, false);
+    column(t2, x, -d2 / 2 + 0.5, h2, false);
+  }
+  for (let i = 1; i < 2; i++) {
+    column(t2, -w2 / 2 + 0.5, 0, h2, false);
+    column(t2, w2 / 2 - 0.5, 0, h2, false);
+  }
+  const bf2 = beam(w2 + 2, 0.9, 0.6); bf2.position.set(0, h2 + 0.2, d2 / 2 - 0.25);
+  const bb2 = bf2.clone(); bb2.position.z = -d2 / 2 + 0.25;
+  const bl2 = beam(d2 + 2, 0.9, 0.6); bl2.rotation.y = Math.PI / 2; bl2.position.set(-w2 / 2 + 0.25, h2 + 0.2, 0);
+  const br2 = bl2.clone(); br2.position.x = w2 / 2 - 0.25;
+  t2.add(bf2, bb2, bl2, br2);
+  const tr = hipRoof(w2 + 3.4, d2 + 3.4, 4.2, { over: 1.6, ridgeR: 0.5 });
+  tr.position.y = h2 + 0.8;
+  t2.add(tr);
+  const gplq = new THREE.Mesh(new THREE.BoxGeometry(7.5, 2.2, 0.3), plaqueMat('慶會樓'));
+  gplq.position.set(0, h1 - 0.6, d1 / 2 - 0.6);
+  t1.add(gplq);
+  const colR = [];
+  for (let i = 0; i <= 5; i++) {
+    const x = -w1 / 2 + (w1 * i) / 5;
+    colR.push({ ox: x, oz: d1 / 2 - 0.6, hw: 0.5, hd: 0.5, y: ph, block: true });
+    colR.push({ ox: x, oz: -d1 / 2 + 0.6, hw: 0.5, hd: 0.5, y: ph, block: true });
+  }
+  for (let i = 1; i < 3; i++) {
+    const z = -d1 / 2 + (d1 * i) / 3;
+    colR.push({ ox: -w1 / 2 + 0.6, oz: z, hw: 0.5, hd: 0.5, y: ph, block: true });
+    colR.push({ ox: w1 / 2 - 0.6, oz: z, hw: 0.5, hd: 0.5, y: ph, block: true });
+  }
+  g.userData.foots = [{ ox: 0, oz: 0, hw: pw / 2 + 0.5, hd: pd / 2 + 0.5, y: ph + 0.14 }, ...stR, ...colR];
+  return g;
+}
+place(gyeonghoeru(), -120, -145);
+
+/* ================= 향원정: 연못+섬+다리+팔각정 ================= */
+pond(-95, -235, 58, 42);
+pond(-120, -147, 64, 48);
+
+function bridge(x1, z1, x2, z2, wid = 5) {
+  const len = Math.hypot(x2 - x1, z2 - z1);
+  const n = 30;
+  const g = new THREE.Group();
+  // deck top height by worldT: 0 at (x1,z1) shore, 1 at (x2,z2) island
+  const topAt = wt => 0.4 + 1.65 * wt + Math.sin(wt * Math.PI) * 0.35;
+  const wtAt = t => (x2 > x1 ? t : 1 - t);
+  for (let i = 0; i < n; i++) {
+    const t = (i + 0.5) / n;
+    const seg = new THREE.Mesh(new THREE.BoxGeometry(len / n + 0.12, 0.45, wid), M.stone);
+    seg.position.set(-len / 2 + len * t, topAt(wtAt(t)) - 0.225, 0);
+    seg.castShadow = seg.receiveShadow = true;
+    g.add(seg);
+  }
+  for (const sz of [-1, 1]) {
+    for (let i = 0; i <= 6; i++) {
+      const t = i / 6;
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.3, 1.1, 0.3), M.stonePost);
+      post.position.set(-len / 2 + len * t, topAt(wtAt(t)) + 0.55, sz * (wid / 2 - 0.2));
+      g.add(post);
+    }
+    for (let i = 0; i < 6; i++) {
+      const t0 = i / 6, t1 = (i + 1) / 6;
+      const y0 = topAt(wtAt(t0)), y1 = topAt(wtAt(t1));
+      const dx = len / 6, dy = y1 - y0;
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(dx, dy) + 0.1, 0.25, 0.25), M.stonePost);
+      rail.position.set(-len / 2 + dx * (i + 0.5), (y0 + y1) / 2 + 1.1, sz * (wid / 2 - 0.2));
+      rail.rotation.z = Math.atan2(dy, dx);
+      g.add(rail);
+    }
+  }
+  g.position.set((x1 + x2) / 2, groundY((x1 + x2) / 2, z1), z1);
+  scene.add(g);
+  BRIDGE.push({ x: (x1 + x2) / 2, z: z1, hw: len / 2 + 2.5, hd: wid / 2 + 2 });
+  for (let i = 0; i < 7; i++) {
+    const tc = (i + 0.5) / 7;
+    FOOT.push({ x: x1 + (x2 - x1) * tc, z: z1, hw: len / 14 + 0.5, hd: wid / 2, y: topAt(tc) });
+  }
+}
+bridge(-40, -237, -112, -237);
+bridge(-146, -246, -116, -236, 4);
+
+const isl = new THREE.Group();
+const islBase = new THREE.Mesh(new THREE.CylinderGeometry(13, 14.5, 2.0, 24), M.stone);
+islBase.position.y = 1.0; islBase.receiveShadow = islBase.castShadow = true;
+isl.add(islBase);
+const islTop = new THREE.Mesh(new THREE.CircleGeometry(12.6, 24), (() => { const m = M.grass.clone(); m.vertexColors = false; return m; })());
+islTop.rotation.x = -Math.PI / 2; islTop.position.y = 2.05;
+isl.add(islTop);
+for (let i = 0; i < 5; i++) {
+  const top = 2.73 + i * 0.685;
+  const st = new THREE.Mesh(new THREE.BoxGeometry(3.2, top, 0.72), M.stone);
+  st.position.set(0, top / 2, 10.7 - i * 0.7);
+  st.receiveShadow = st.castShadow = true;
+  isl.add(st);
+}
+isl.position.set(-125, 0.3, -240);
+scene.add(isl);
+
+const pav = new THREE.Group();
+const drumTop = 3.4;
+const pavBase = new THREE.Mesh(new THREE.CylinderGeometry(7.2, 7.9, drumTop, 8), M.stone);
+pavBase.position.y = drumTop / 2; pavBase.castShadow = true;
+pav.add(pavBase);
+const pavFl = new THREE.Mesh(new THREE.CircleGeometry(7.15, 8), M.pave);
+pavFl.rotation.x = -Math.PI / 2; pavFl.position.y = drumTop + 0.02;
+pavFl.receiveShadow = true;
+pav.add(pavFl);
+for (let i = 0; i < 8; i++) {
+  const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+  const cm = column(pav, Math.cos(a) * 5.4, Math.sin(a) * 5.4, 3.8, false);
+  cm.position.y = drumTop;
+}
+for (let i = 0; i < 8; i++) {
+  const a0 = (i / 8) * Math.PI * 2 + Math.PI / 8, a1 = ((i + 1) / 8) * Math.PI * 2 + Math.PI / 8;
+  const x0 = Math.cos(a0) * 5.4, z0 = Math.sin(a0) * 5.4;
+  const x1 = Math.cos(a1) * 5.4, z1 = Math.sin(a1) * 5.4;
+  const b = beam(Math.hypot(x1 - x0, z1 - z0), 0.8, 0.5);
+  b.position.set((x0 + x1) / 2, drumTop + 3.9, (z0 + z1) / 2);
+  b.rotation.y = -Math.atan2(z1 - z0, x1 - x0);
+  pav.add(b);
+}
+const pr1 = new THREE.Mesh(new THREE.ConeGeometry(8.6, 2.7, 8), M.tile);
+pr1.position.y = drumTop + 5.45; pr1.castShadow = true;
+const pr2 = new THREE.Mesh(new THREE.ConeGeometry(4.7, 2.5, 8), M.tile);
+pr2.position.y = drumTop + 7.65; pr2.castShadow = true;
+const pfin = new THREE.Mesh(new THREE.SphereGeometry(0.7, 8, 8), M.ridge);
+pfin.position.y = drumTop + 9.1;
+pav.add(pr1, pr2, pfin);
+pav.position.set(-125, 2.3, -240);
+scene.add(pav);
+{
+  const fx = -125, fz = -240;
+  FOOT.push({ x: fx, z: fz, hw: 12.6, hd: 12.6, y: 2.35 });
+  FOOT.push({ x: fx, z: fz, hw: 7.7, hd: 7.7, y: 5.75 });
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+    FOOT.push({ x: fx + Math.cos(a) * 5.4, z: fz + Math.sin(a) * 5.4, hw: 0.5, hd: 0.5, y: 5.75, block: true });
+  }
+  for (let i = 0; i < 5; i++) FOOT.push({ x: fx, z: fz + 10.7 - i * 0.7, hw: 1.6, hd: 0.36, y: 3.03 + i * 0.685 });
+}
+
+/* ================= 죽축정 (북언덕) ================= */
+place(pavilion({ w: 12, d: 12, wallH: 5.2, platH: 1.4, roofH: 4.6, sides: 8 }), 10, -486).position.y -= 0.25;
+
+/* ================= 돌 ================= */
+function rockCluster(cx, cz, n, rad) {
+  for (let i = 0; i < n; i++) {
+    const a = rng() * Math.PI * 2, r = rad * (0.35 + 0.65 * rng());
+    const x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
+    const s = 0.9 + rng() * 1.3;
+    const rg = new THREE.IcosahedronGeometry(s, 2); rg.computeVertexNormals();
+    const m = new THREE.Mesh(rg, (() => { const rm = M.rock.clone(); rm.flatShading = false; return rm; })());
+    m.position.set(x, groundY(x, z) + s * 0.28, z);
+    m.rotation.set(rng() * 3, rng() * 3, rng() * 3);
+    m.scale.y = 0.7 + rng() * 0.4;
+    m.castShadow = true;
+    scene.add(m);
+  }
+}
+rockCluster(-120, -118, 14, 24);
+rockCluster(-125, -258, 6, 12);
+rockCluster(40, -470, 8, 18);

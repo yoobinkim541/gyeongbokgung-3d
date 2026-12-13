@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>경복궁 3D 월드 — Three.js</title>
+<style>
+  :root { --panel: rgba(14,18,24,.85); --line: rgba(255,255,255,.14); --gold: #d9b36c; }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0e12; }
+  body { font-family: "Pretendard", "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif; color: #e8e4da; }
+  canvas.webgl { position: fixed; inset: 0; }
+  #splash { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 14px; background: radial-gradient(1200px 700px at 50% 30%, #22303c 0%, #0d1116 70%); cursor: pointer; text-align: center; }
+  #splash h1 { font-size: 46px; letter-spacing: .12em; color: var(--gold); font-weight: 700; }
+  #splash h2 { font-size: 14px; font-weight: 400; color: #9fb0bd; letter-spacing: .34em; }
+  #splash .keys { margin-top: 12px; font-size: 13px; line-height: 2.1; color: #c8c2b4; }
+  #splash .go { margin-top: 20px; padding: 10px 36px; border: 1px solid var(--gold); color: var(--gold); border-radius: 999px; font-size: 15px; }
+  .panel { position: fixed; z-index: 20; background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+    backdrop-filter: blur(6px); padding: 10px 12px; font-size: 12.5px; line-height: 1.7; }
+  body.night .panel { opacity: .82; }
+  #info { left: 50%; transform: translateX(-50%); bottom: 26px; min-width: 360px; max-width: 620px; text-align: center; display: none; }
+  #info .nm { color: var(--gold); font-size: 18px; font-weight: 700; }
+  #info .hj { color: #8fa3b3; margin-left: 8px; font-size: 13px; }
+  #info .ds { color: #cfc9bb; margin-top: 4px; }
+  #help { left: 14px; bottom: 14px; color: #b9c2cb; }
+  #help b { color: #e8e4da; }
+  #mapbox { right: 14px; top: 14px; padding: 14px 10px 10px; }
+  #mapbox .cap { font-size: 12px; color: #93a3b0; text-align: center; margin-bottom: 6px; letter-spacing: .22em; }
+  #minimap { display: block; width: 200px; height: 206px; border-radius: 6px; }
+  #tp { right: 14px; top: 288px; width: 168px; max-height: 56vh; overflow: auto; display: none; }
+  #tp.on { display: block; }
+  #tp .cap { font-size: 11px; color: #93a3b0; letter-spacing: .22em; margin-bottom: 6px; }
+  #tp button { display: block; width: 100%; text-align: left; margin: 3px 0; padding: 5px 8px; background: rgba(255,255,255,.05);
+    color: #ddd7c9; border: 1px solid var(--line); border-radius: 6px; font-size: 12px; cursor: pointer; font-family: inherit; }
+  #tp button:hover { background: rgba(217,179,108,.2); }
+  #tp button .n { color: var(--gold); margin-right: 6px; }
+  #cross { position: fixed; left: 50%; top: 50%; transform: translate(-50%,-50%); z-index: 15; color: rgba(255,255,255,.7);
+    font-size: 18px; pointer-events: none; text-shadow: 0 0 4px #000; }
+  #lockhint { position: fixed; left: 50%; top: 58%; transform: translateX(-50%); z-index: 16; display: none;
+    background: var(--panel); border: 1px solid var(--line); padding: 8px 18px; border-radius: 999px; font-size: 13px; color: #cfd6dd; }
+  #toast { position: fixed; left: 50%; top: 22px; transform: translateX(-50%); z-index: 16; display: none;
+    background: var(--panel); border: 1px solid var(--line); padding: 10px 18px; min-width: 140px; text-align: center;
+    border-radius: 999px; font-size: 14px; font-weight: 600; color: var(--gold); }
+#vig{position:fixed;inset:0;pointer-events:none;z-index:2;background:radial-gradient(ellipse at 50% 45%, transparent 58%, rgba(8,12,16,.5) 100%)}
+</style>
+</head>
+<body>
+<div id="splash">
+  <h2>SEOUL · THREE.JS OPEN WORLD</h2>
+  <h1>경복궁 3D</h1>
+  <div class="keys">
+    <b>WASD</b> 이동 · <b>Shift</b> 달리기 · <b>F</b> 비행 전환<br>
+    <b>Space / C</b> 상하 · <b>T</b> 낮/밤 · <b>L</b> 이름표 · <b>M</b> 이동 목록<br>
+    <b>1~9, 0</b> 명소 순간이동 · <b>Esc</b> 커서 해제
+  </div>
+  <div class="go">클릭하여 입장</div>
+</div>
+<div id="cross">+</div>
+<div id="vig"></div>
+<div id="lockhint">화면을 클릭하면 시점이 잠깁니다</div>
+<div id="toast"></div>
+<div id="info" class="panel"><div><span class="nm"></span><span class="hj"></span></div><div class="ds"></div></div>
+<div id="help" class="panel">
+  <b>WASD</b> 이동 · <b>Shift</b> 달리기 · <b>F</b> 비행<br>
+  <b>T</b> 낮/밤 · <b>L</b> 이름표 · <b>M</b> 이동목록<br>
+  <b>1~0</b> 명소 이동 · <b>Esc</b> 커서
+</div>
+<div id="mapbox" class="panel"><div class="cap">경복궁 조감도</div><canvas id="minimap" width="200" height="206"></canvas></div>
+<div id="tp" class="panel"><div class="cap">명소 이동 (숫자키)</div></div>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js" } }
+</script>
+<script type="module">
+import * as THREE from 'three';
+
+/* ================= 기본 ================= */
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.1, 4000);
+camera.rotation.order = 'YXZ';
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.domElement.className = 'webgl';
+document.body.appendChild(renderer.domElement);
+
+/* 환경광(PMREM):sky 그라데이션+태양 반사 → PBR 재질에 실사감 */
+{
+  const envC = document.createElement('canvas'); envC.width = 256; envC.height = 128;
+  const eg = envC.getContext('2d');
+  const gr = eg.createLinearGradient(0, 0, 0, 128);
+  gr.addColorStop(0, '#6faede'); gr.addColorStop(0.5, '#d7e4ec'); gr.addColorStop(0.52, '#7a836c'); gr.addColorStop(1, '#41473b');
+  eg.fillStyle = gr; eg.fillRect(0, 0, 256, 128);
+  const sg = eg.createRadialGradient(176, 30, 2, 176, 30, 40);
+  sg.addColorStop(0, 'rgba(255,246,222,1)'); sg.addColorStop(1, 'rgba(255,246,222,0)');
+  eg.fillStyle = sg; eg.fillRect(120, 0, 120, 76);
+  const envT = new THREE.CanvasTexture(envC);
+  envT.mapping = THREE.EquirectangularReflectionMapping; envT.colorSpace = THREE.SRGBColorSpace;
+  const pm = new THREE.PMREMGenerator(renderer);
+  scene.environment = pm.fromEquirectangular(envT).texture;
+  scene.environmentIntensity = 0.42;
+  pm.dispose();
+}
+
+scene.fog = new THREE.Fog(0xcfe0ea, 380, 1600);
+
+/* 하늘 그라데이션 */
+const skyUni = {
+  top: { value: new THREE.Color(0x6ea3d8) },
+  bot: { value: new THREE.Color(0xd9e7ef) },
+  sunDir: { value: new THREE.Vector3(190, 280, 150).normalize() },
+  sunCol: { value: new THREE.Color(1.0, 0.88, 0.7) },
+};
+const sky = new THREE.Mesh(
+  new THREE.SphereGeometry(1800, 24, 12),
+  new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, fog: false, uniforms: skyUni,
+    vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'uniform vec3 top; uniform vec3 bot; uniform vec3 sunDir; uniform vec3 sunCol; varying vec3 vP; void main(){ vec3 d = normalize(vP); float h = d.y * 0.5 + 0.5; vec3 col = mix(bot, top, pow(max(h, 0.0), 0.55)); float s = max(dot(d, sunDir), 0.0); col += sunCol * (pow(s, 900.0) * 2.4 + pow(s, 26.0) * 0.25 + pow(s, 5.0) * 0.07); gl_FragColor = vec4(col, 1.0); }',
+  })
+);
+scene.add(sky);
+
+/* 조명 */
+const hemi = new THREE.HemisphereLight(0xbfd4e6, 0x59654a, 0.95);
+const sun = new THREE.DirectionalLight(0xfff1da, 2.7);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -170, right: 170, top: 170, bottom: -170, near: 40, far: 760 });
+sun.shadow.bias = -0.0004;
+sun.shadow.normalBias = 0.6;
+sun.shadow.radius = 6;
+scene.add(hemi, sun, sun.target);
+
+/* ================= 유틸·질감 ================= */
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const rng = mulberry32(20261213);
+
+function makeTex(w, h, draw) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+const rep = (t, rx, ry) => { const c = t.clone(); c.repeat.set(rx, ry); c.needsUpdate = true; return c; };
+
+const tileTex = makeTex(256, 256, (g, w, h) => {
+  g.fillStyle = '#646c7e'; g.fillRect(0, 0, w, h);
+  for (let y = 0; y < h; y += 21) {
+    g.fillStyle = '#4e5566'; g.fillRect(0, y, w, 3);
+    g.fillStyle = '#767e90'; g.fillRect(0, y + 3, w, 2);
+    const off = ((y / 21) % 2) ? 8 : 0;
+    for (let x = off; x < w; x += 16) { g.fillStyle = '#5a6172'; g.fillRect(x, y + 3, 2, 17); }
+  }
+});
+const grassTex = makeTex(256, 256, (g, w, h) => {
+  g.fillStyle = '#8a9668'; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 10; i++) {
+    g.fillStyle = rng() > .5 ? 'rgba(154,167,111,.10)' : 'rgba(116,132,84,.10)';
+    g.beginPath(); g.ellipse(rng() * w, rng() * h, 60 + rng() * 60, 40 + rng() * 50, rng() * 3, 0, 7); g.fill();
+  }
+  for (let i = 0; i < 2600; i++) {
+    const t = rng();
+    g.fillStyle = t > .66 ? 'rgba(122,138,88,.32)' : t > .33 ? 'rgba(152,164,112,.3)' : 'rgba(98,112,72,.32)';
+    g.fillRect(rng() * w, rng() * h, 2 + ((rng() * 3) | 0), 2);
+  }
+  for (let i = 0; i < 72; i++) {
+    g.fillStyle = rng() > .5 ? 'rgba(104,118,76,.09)' : 'rgba(158,168,118,.09)';
+    g.beginPath(); g.ellipse(rng() * w, rng() * h, 20 + rng() * 34, 14 + rng() * 24, rng() * 3, 0, 7); g.fill();
+  }
+});
+const forestTex = rep(grassTex, 260, 260);
+grassTex.repeat.set(760, 760);
+const danTex = makeTex(256, 128, (g, w) => {
+  const band = (y0, y1, c) => { g.fillStyle = c; g.fillRect(0, y0, w, y1 - y0); };
+  band(0, 16, '#0d3d42'); band(16, 30, '#b23a2c'); band(30, 82, '#1e6a4e');
+  band(82, 96, '#e9e2d0'); band(96, 112, '#b23a2c'); band(112, 128, '#0d3d42');
+  g.fillStyle = '#efe8d6';
+  for (let x = 16; x < w; x += 48) { g.beginPath(); g.arc(x, 56, 7, 0, 7); g.fill(); }
+  for (let x = 40; x < w; x += 48) { g.fillStyle = '#d8b04a'; g.beginPath(); g.arc(x, 40, 4, 0, 7); g.fill(); g.fillStyle = '#efe8d6'; g.beginPath(); g.arc(x + 24, 72, 4, 0, 7); g.fill(); }
+  g.strokeStyle = 'rgba(239,232,214,.85)'; g.lineWidth = 2.5;
+  for (let x = 32; x < w; x += 64) {
+    g.beginPath(); g.arc(x, 56, 10, Math.PI * 0.15, Math.PI * 0.85); g.stroke();
+    g.beginPath(); g.arc(x + 32, 56, 10, Math.PI * 1.15, Math.PI * 1.85); g.stroke();
+  }
+  g.fillStyle = 'rgba(0,0,0,.35)';
+  for (const y of [16, 30, 82, 96, 112]) g.fillRect(0, y - 1, w, 2);
+});
+const stoneTex = makeTex(256, 256, (g, w, h) => {
+  g.fillStyle = '#57534a'; g.fillRect(0, 0, w, h);
+  const rh = 42;
+  for (let row = 0; row < h / rh; row++) {
+    const off = (row % 2) * 32 + ((rng() * 24) | 0);
+    for (let x = -64 + off; x < w; x += 64) {
+      const t = 0.95 + rng() * 0.1;
+      const bw = 46 + rng() * 16;
+      g.fillStyle = `rgb(${(168 * t) | 0},${(160 * t) | 0},${(142 * t) | 0})`;
+      g.fillRect(x + 2, row * rh + 2, bw, rh - 4);
+    }
+  }
+  for (let i = 0; i < 700; i++) {
+    g.fillStyle = rng() > .5 ? 'rgba(70,66,58,.10)' : 'rgba(255,252,240,.09)';
+    g.fillRect(rng() * w, rng() * h, 2, 2);
+  }
+});
+stoneTex.repeat.set(2, 2);
+const plasterTex = makeTex(256, 256, (g, w, h) => {
+  g.fillStyle = '#e7dfc8'; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 14; i++) {
+    const x = rng() * w, y = rng() * h, r = 7 + rng() * 18;
+    const gr = g.createRadialGradient(x, y, 1, x, y, r);
+    gr.addColorStop(0, rng() > .5 ? 'rgba(150,132,100,.05)' : 'rgba(255,252,240,.05)');
+    gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+  }
+  for (let y = 21; y < h; y += 42) {
+    g.fillStyle = 'rgba(120,104,78,.10)'; g.fillRect(0, y, w, 2);
+    g.fillStyle = 'rgba(255,255,248,.07)'; g.fillRect(0, y + 2, w, 1);
+  }
+  for (let i = 0; i < 900; i++) {
+    g.fillStyle = rng() > .5 ? 'rgba(120,105,80,.06)' : 'rgba(255,255,250,.07)';
+    g.fillRect(rng() * w, rng() * h, 2, 2);
+  }
+});
+plasterTex.repeat.set(2, 2);
+const doorTex = makeTex(128, 256, (g, w, h) => {
+  g.fillStyle = '#43301f'; g.fillRect(0, 0, w, h);
+  g.strokeStyle = '#8a6844'; g.lineWidth = 2;
+  for (let x = 8; x < w; x += 14) { g.beginPath(); g.moveTo(x, 6); g.lineTo(x, h - 6); g.stroke(); }
+  for (let y = 14; y < h; y += 44) { g.beginPath(); g.moveTo(6, y); g.lineTo(w - 6, y); g.stroke(); }
+});
+const maruTex = makeTex(256, 256, (g, w, h) => {
+  g.fillStyle = '#7d5836'; g.fillRect(0, 0, w, h);
+  for (let x = 0; x < w; x += 32) {
+    const t = 0.88 + rng() * 0.24;
+    g.fillStyle = `rgb(${(125 * t) | 0},${(88 * t) | 0},${(54 * t) | 0})`;
+    g.fillRect(x + 1, 0, 30, h);
+    g.fillStyle = 'rgba(40,26,14,.55)'; g.fillRect(x, 0, 2, h);
+    for (let i = 0; i < 26; i++) {
+      g.fillStyle = 'rgba(60,40,22,.18)';
+      g.fillRect(x + 3 + rng() * 26, rng() * h, 1, 6 + rng() * 22);
+    }
+  }
+});
+maruTex.repeat.set(12, 6);
+const paveTex = makeTex(256, 256, (g, w, h) => {
+  g.fillStyle = '#7d766a'; g.fillRect(0, 0, w, h);
+  for (let ry = 0; ry < 4; ry++) for (let rx = 0; rx < 4; rx++) {
+    const t = 0.9 + rng() * 0.22;
+    g.fillStyle = `rgb(${(151 * t) | 0},${(142 * t) | 0},${(126 * t) | 0})`;
+    g.fillRect(rx * 64 + 2, ry * 64 + 2, 60, 60);
+  }
+  for (let i = 0; i < 320; i++) {
+    g.fillStyle = rng() > .5 ? 'rgba(60,56,48,.05)' : 'rgba(255,252,242,.045)';
+    g.fillRect(rng() * w, rng() * h, 2, 2);
+  }
+});
+paveTex.repeat.set(3, 3);
+const bedTex = makeTex(256, 256, (g, w, h) => {
+  g.fillStyle = '#1d3a3c'; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 90; i++) {
+    const t = 0.8 + rng() * 0.5;
+    g.fillStyle = `rgb(${(62 * t) | 0},${(70 * t) | 0},${(64 * t) | 0})`;
+    g.beginPath(); g.ellipse(rng() * w, rng() * h, 1.2 + rng() * 2.6, 1 + rng() * 2.2, rng() * 3, 0, 7); g.fill();
+  }
+  for (let i = 0; i < 40; i++) {
+    g.fillStyle = 'rgba(90,86,70,.08)';
+    g.beginPath(); g.ellipse(rng() * w, rng() * h, 3.5 + rng() * 9, 3 + rng() * 7, rng() * 3, 0, 7); g.fill();
+  }
+});
+bedTex.repeat.set(28, 28);
+const soffitTex = makeTex(256, 256, (g, w, h) => {
+  g.fillStyle = '#41573f'; g.fillRect(0, 0, w, h);
+  for (let x = 0; x < w; x += 32) {
+    g.fillStyle = 'rgba(14,24,14,.85)'; g.fillRect(x, 0, 6, h);
+    g.fillStyle = 'rgba(214,178,94,.5)'; g.fillRect(x + 6, 0, 8, h);
+  }
+  for (let y = 0; y < h; y += 48) {
+    g.fillStyle = 'rgba(12,20,12,.75)'; g.fillRect(0, y, w, 5);
+    g.fillStyle = 'rgba(214,178,94,.22)'; g.fillRect(0, y + 5, w, 3);
+  }
+});
+const pathTex = makeTex(256, 256, (g, w, h) => {
+  g.fillStyle = '#b3a486'; g.fillRect(0, 0, w, h);
+  for (let ry = 0; ry < 2; ry++) {
+    for (let rx = 0; rx < 2; rx++) {
+      const t = 0.94 + rng() * 0.12;
+      g.fillStyle = `rgba(${(196 * t) | 0},${(184 * t) | 0},${(156 * t) | 0},.55)`;
+      g.fillRect(rx * 128 + 2, ry * 128 + 2, 124, 124);
+    }
+  }
+  g.strokeStyle = 'rgba(96,86,66,.55)'; g.lineWidth = 3;
+  for (let ry = 0; ry < 2; ry++) {
+    g.beginPath(); g.moveTo(0, ry * 128); g.lineTo(w, ry * 128); g.stroke();
+    const xo = ry ? 64 : 0;
+    for (const xx of [0, 128]) { g.beginPath(); g.moveTo((xx + xo) % w, ry * 128); g.lineTo((xx + xo) % w, ry * 128 + 128); g.stroke(); }
+  }
+  for (let i = 0; i < 1200; i++) {
+    g.fillStyle = rng() > .5 ? 'rgba(120,106,80,.14)' : 'rgba(232,222,196,.13)';
+    g.fillRect(rng() * w, rng() * h, 2, 2);
+  }
+  for (let i = 0; i < 14; i++) {
+    const t = 0.85 + rng() * 0.3;
+    g.fillStyle = `rgba(${(150 * t) | 0},${(140 * t) | 0},${(118 * t) | 0},.4)`;
+    g.beginPath(); g.ellipse(rng() * w, rng() * h, 2 + rng() * 4, 1.5 + rng() * 3, rng() * 3, 0, 7); g.fill();
+  }
+});
+
+/* 재료 */
+const PATHMATS = [];
+const M = {
+  tile: new THREE.MeshStandardMaterial({ map: tileTex, roughness: .92, metalness: .02, side: THREE.DoubleSide, emissive: 0x0a0a12 }),
+  soffit: new THREE.MeshStandardMaterial({ map: soffitTex, roughness: .95, side: THREE.BackSide, emissive: 0x332114, emissiveIntensity: 0.6 }),
+  ridge: new THREE.MeshStandardMaterial({ color: 0x2c3644, roughness: .7 }),
+  dan: new THREE.MeshStandardMaterial({ map: danTex, roughness: .75 }),
+  wood: new THREE.MeshStandardMaterial({ color: 0x9a3b2b, roughness: .8 }),
+  woodDark: new THREE.MeshStandardMaterial({ color: 0x5a3a26, roughness: .85 }),
+  plaster: new THREE.MeshStandardMaterial({ map: plasterTex, roughness: .95, emissive: 0x16110b, emissiveIntensity: .4 }),
+  stone: new THREE.MeshStandardMaterial({ color: 0xd8d2c6, map: stoneTex, roughness: .95, emissive: 0x241d14, emissiveIntensity: .8 }),
+  stonePost: new THREE.MeshStandardMaterial({ color: 0xd8d2c4, roughness: .9 }),
+  door: new THREE.MeshStandardMaterial({ map: doorTex, roughness: .8 }),
+  maru: new THREE.MeshStandardMaterial({ map: maruTex, roughness: .8 }),
+  pave: new THREE.MeshStandardMaterial({ map: paveTex, roughness: .95 }),
+  tunnel: new THREE.MeshStandardMaterial({ color: 0x2b231b, roughness: 1 }),
+  water: new THREE.ShaderMaterial({
+    fog: true, transparent: true,
+    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
+      uTime: { value: 0 },
+      uDeep: { value: new THREE.Color(0x17454d) },
+      uSky: { value: new THREE.Color(0x7fa6ba) },
+      uSun: { value: new THREE.Color(0xfff1da) },
+      uSunDir: { value: new THREE.Vector3(190, 280, 150).normalize() },
+    }]),
+    vertexShader: 'varying vec3 vW;\n#include <fog_pars_vertex>\nvoid main(){ vec4 wp = modelMatrix * vec4(position, 1.0); vW = wp.xyz; vec4 mvPosition = viewMatrix * wp;\n#include <fog_vertex>\n gl_Position = projectionMatrix * mvPosition; }',
+    fragmentShader: 'uniform float uTime; uniform vec3 uDeep; uniform vec3 uSky; uniform vec3 uSun; uniform vec3 uSunDir;\n#include <fog_pars_fragment>\nvarying vec3 vW;\nfloat hh(vec2 q){ return fract(sin(dot(q, vec2(127.1, 311.7))) * 43758.5453); }\nfloat vn(vec2 q){ vec2 i = floor(q); vec2 f = fract(q); f = f * f * (3.0 - 2.0 * f); return mix(mix(hh(i), hh(i + vec2(1.0, 0.0)), f.x), mix(hh(i + vec2(0.0, 1.0)), hh(i + vec2(1.0, 1.0)), f.x), f.y); }\nfloat fbm(vec2 q){ float s = 0.0; float a = 0.55; for (int k = 0; k < 3; k++) { s += a * vn(q); q = q * 2.17 + vec2(13.7, 7.3); a *= 0.5; } return s; }\nvoid main(){ vec2 p = vW.xz * 0.16; vec2 dr = vec2(uTime * 0.05, uTime * 0.037); float e = 0.16;\nfloat h0 = fbm(p + dr); float hx = fbm(p + vec2(e, 0.0)); float hz = fbm(p + vec2(0.0, e) + dr);\nvec3 n = normalize(vec3(-(hx - h0) / e * 1.3, 1.0, -(hz - h0) / e * 1.3)); vec3 v = normalize(cameraPosition - vW); float fr = pow(1.0 - max(dot(vec3(0.0, 1.0, 0.0), v), 0.0), 3.2); vec3 col = mix(uDeep, uSky, 0.12 + fr * 0.58); col += uSky * (vn(p * 3.1 + dr * 2.0) - 0.5) * 0.1 + uSky * (vn(p * 6.7 + dr * 2.6) - 0.5) * 0.03; vec3 hv = normalize(normalize(uSunDir) + v); col += uSun * pow(max(dot(n, hv), 0.0), 420.0) * 0.8; col += uSun * pow(max(dot(n, hv), 0.0), 42.0) * 0.1; col += uSun * pow(max(dot(n, hv), 0.0), 9.0) * 0.05;\n#include <fog_fragment>\n gl_FragColor = vec4(col, mix(0.8, 0.95, fr)); }',
+  }),
+  waterBed: new THREE.MeshStandardMaterial({ map: bedTex, roughness: 1, color: 0xa89a80 }),
+  grass: new THREE.MeshStandardMaterial({ map: grassTex, roughness: 1, vertexColors: true }),
+  forest: new THREE.MeshStandardMaterial({ map: forestTex, color: 0xbcc7a2, roughness: 1 }),
+  path: new THREE.MeshStandardMaterial({ map: pathTex, roughness: 1 }),
+  dark: new THREE.MeshStandardMaterial({ color: 0x171310, roughness: 1 }),
+  trunk: new THREE.MeshStandardMaterial({ color: 0x6b4a33, roughness: 1 }),
+  leaf: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .95 }),
+  rock: new THREE.MeshStandardMaterial({ color: 0x8b8578, roughness: 1, flatShading: true }),
+  lampGlow: new THREE.MeshStandardMaterial({ color: 0xffd9a0, emissive: 0xffb45e, emissiveIntensity: 1.4 }),
+};

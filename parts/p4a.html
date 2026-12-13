@@ -1,0 +1,347 @@
+/* ================= 야간 등불 ================= */
+const lamps = [];
+function addLamp(x, z, y) {
+  const l = new THREE.PointLight(0xffb45e, 0, 90, 1.6);
+  l.position.set(x, y, z);
+  scene.add(l);
+  lamps.push(l);
+  if (y <= 8) {
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.13, y - 0.4, 6), M.woodDark);
+    post.position.set(x, (y - 0.4) / 2, z); post.castShadow = true;
+    scene.add(post);
+  }
+  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.55, 8, 8), M.lampGlow);
+  bulb.position.set(x, y, z);
+  bulb.visible = false;
+  scene.add(bulb);
+  lamps.push(bulb);
+}
+addLamp(0, 260, 13); addLamp(0, 60, 15); addLamp(0, -52, 12);
+addLamp(-14, 88, 7); addLamp(14, 88, 7);
+addLamp(-14, 130, 7); addLamp(14, 160, 7); addLamp(-14, 195, 7); addLamp(14, 228, 7);
+addLamp(-120, -145, 15); addLamp(-125, -240, 11);
+addLamp(10, -300, 13); addLamp(10, -486, 17); addLamp(0, 190, 10);
+const moon = new THREE.Mesh(new THREE.SphereGeometry(16, 16, 16),
+  new THREE.MeshBasicMaterial({ color: 0xf2efe2, fog: false }));
+moon.position.set(-430, 400, -660); moon.visible = false;
+scene.add(moon);
+const cloudTex = makeTex(256, 128, (g, w, h) => {
+  for (let i = 0; i < 26; i++) {
+    const r = 14 + rng() * 26;
+    const x = r + rng() * (w - 2 * r), y = h * 0.3 + rng() * (h * 0.6 - 2 * r);
+    const gr = g.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, 'rgba(255,255,255,0.42)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+  }
+});
+const cloudM = new THREE.MeshBasicMaterial({ map: cloudTex, transparent: true, depthWrite: false, fog: false });
+const clouds = [];
+for (let i = 0; i < 9; i++) {
+  const s = 110 + rng() * 130;
+  const pl = new THREE.Mesh(new THREE.PlaneGeometry(s * 2.2, s), cloudM);
+  pl.position.set((rng() - 0.5) * 1500, 200 + rng() * 90, (rng() - 0.5) * 1500);
+  clouds.push(pl); scene.add(pl);
+}
+
+/* 전각 내부 조명(야간) */
+const inLamps = [];
+function addInLamp(x, y, z) {
+  const l = new THREE.PointLight(0xffc27a, 0, 70, 1.8);
+  l.position.set(x, y, z);
+  scene.add(l);
+  inLamps.push(l);
+}
+addInLamp(0, 7, 56); addInLamp(-12, 7, 62); addInLamp(12, 7, 62);
+addInLamp(-120, 9, -141); addInLamp(-132, 9, -148); addInLamp(-108, 9, -148);
+addInLamp(10, 6, -298); addInLamp(-70, 6, -296); addInLamp(92, 6, -296);
+
+/* ================= 야간 별 ================= */
+const starGeo = new THREE.BufferGeometry();
+{
+  const sp = [];
+  const cols = [];
+  for (let i = 0; i < 900; i++) {
+    const cl = i % 3 === 0;
+    const ca = (Math.floor(rng() * 7) / 7) * Math.PI * 2;
+    const a = cl ? ca + (rng() - 0.5) * 0.45 : rng() * Math.PI * 2;
+    const e = 0.1 + 0.9 * Math.pow(rng(), 0.55);
+    const r = 1600, ch = Math.sqrt(1 - e * e);
+    sp.push(Math.cos(a) * ch * r, e * r, Math.sin(a) * ch * r);
+    const m = 0.45 + 0.55 * rng();
+    cols.push(m, m, m);
+  }
+  starGeo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+  starGeo.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3));
+}
+const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xd6deff, size: 2.0, sizeAttenuation: false, vertexColors: true, transparent: true, opacity: 0.85, fog: false }));
+stars.visible = false;
+scene.add(stars);
+const starGeo2 = new THREE.BufferGeometry();
+{
+  const p = starGeo.attributes.position, c = starGeo.attributes.color;
+  const sp2 = [], cols2 = [];
+  for (let i = 1; i < p.count; i += 2) {
+    sp2.push(p.getX(i), p.getY(i), p.getZ(i));
+    cols2.push(c.getX(i), c.getY(i), c.getZ(i));
+  }
+  starGeo2.setAttribute('position', new THREE.Float32BufferAttribute(sp2, 3));
+  starGeo2.setAttribute('color', new THREE.Float32BufferAttribute(cols2, 3));
+}
+const stars2 = new THREE.Points(starGeo2, new THREE.PointsMaterial({ color: 0xcfd8f4, size: 1.1, sizeAttenuation: false, vertexColors: true, transparent: true, opacity: 0.7, fog: false }));
+stars2.visible = false;
+scene.add(stars2);
+
+/* ================= 라벨 스프라이트 ================= */
+const labelGroup = new THREE.Group();
+scene.add(labelGroup);
+function labelSprite(text) {
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 128;
+  const g = c.getContext('2d');
+  g.font = '700 54px "Pretendard","Noto Sans KR","Malgun Gothic",sans-serif';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.shadowColor = 'rgba(0,0,0,.85)'; g.shadowBlur = 10;
+  g.fillStyle = '#f2e7cf';
+  g.fillText(text, 256, 64);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, depthTest: true }));
+  sp.scale.set(15, 3.75, 1);
+  return sp;
+}
+const _bb = new THREE.Box3();
+for (const lm of LANDMARKS) {
+  const sp = labelSprite(lm.name);
+  let topY = 0, found = false;
+  for (const o of scene.children) {
+    if (o === labelGroup) continue;
+    if (Math.abs(o.position.x - lm.x) < 1.5 && Math.abs(o.position.z - lm.z) < 1.5) {
+      _bb.setFromObject(o);
+      if (isFinite(_bb.max.y)) { found = true; topY = Math.max(topY, _bb.max.y); }
+    }
+  }
+  if (!found) topY = lm.ly;
+  const by = topY + 1.1 + (lm.dy || 0);
+  sp.position.set(lm.x, by, lm.z);
+  sp.userData.by = by;
+  sp.userData.bx = lm.x;
+  sp.userData.bz = lm.z;
+  labelGroup.add(sp);
+}
+let labelsOn = true;
+
+/* ================= 미니맵 ================= */
+const mapC = document.getElementById('minimap');
+const mapG = mapC.getContext('2d');
+const MS = 0.21, MOX = 100, MOZ = -580;
+const mX = x => MOX + x * MS;
+const mY = z => 10 + (z - MOZ) * MS;
+const mapBG = document.createElement('canvas');
+mapBG.width = 200; mapBG.height = 206;
+function drawMapBG() {
+  const g = mapBG.getContext('2d');
+  g.fillStyle = '#1d231b'; g.fillRect(0, 0, 200, 206);
+  g.fillStyle = '#2b3426';
+  g.fillRect(mX(-300), mY(-420), 600 * MS, 680 * MS);
+  g.fillStyle = '#2f5f6b';
+  for (const p of POND) {
+    g.beginPath();
+    g.ellipse(mX(p.x), mY(p.z), p.rx * MS, p.rz * MS, 0, 0, 7);
+    g.fill();
+  }
+  for (const f of FOOT) {
+    g.fillStyle = (f.hw <= 2 || f.hd <= 2) ? '#c9c0aa' : '#8d8574';
+    g.fillRect(mX(f.x - f.hw), mY(f.z - f.hd), f.hw * 2 * MS, f.hd * 2 * MS);
+  }
+}
+drawMapBG();
+function drawMap() {
+  mapG.clearRect(0, 0, 200, 206);
+  mapG.drawImage(mapBG, 0, 0);
+  mapG.fillStyle = 'rgba(240,234,214,.9)';
+  mapG.font = '700 11px sans-serif';
+  mapG.textAlign = 'center';
+  mapG.fillText('北', 100, 15);
+  mapG.fillStyle = '#d9b36c';
+  const MAPNAME = { gj: '근정전', ghl: '경회루', hyw: '향원정', amt: '죽축정' };
+  for (const lm of LANDMARKS) {
+    const ox = lm.id === 'hyw' ? 6 : 0, oy = lm.id === 'hyw' ? 7 : 0;
+    mapG.beginPath();
+    mapG.arc(mX(lm.x) + ox, mY(lm.z) + oy, 3.6, 0, 7);
+    mapG.fill();
+    if (MAPNAME[lm.id]) {
+      mapG.fillStyle = '#cfc6a8';
+      mapG.font = '700 9px sans-serif';
+      const left = lm.id === 'ghl' || lm.id === 'hyw';
+      mapG.textAlign = left ? 'right' : 'left';
+      mapG.fillText(MAPNAME[lm.id], mX(lm.x) + ox + (left ? -6 : 6), mY(lm.z) + oy - 6);
+      mapG.fillStyle = '#d9b36c';
+    }
+  }
+  const ang = Math.atan2(-Math.cos(yaw), -Math.sin(yaw));
+  mapG.save();
+  mapG.translate(mX(px), mY(pz));
+  mapG.rotate(ang + Math.PI / 2);
+  mapG.fillStyle = '#ff6b57';
+  mapG.beginPath();
+  mapG.moveTo(0, -6); mapG.lineTo(4.4, 5); mapG.lineTo(-4.4, 5);
+  mapG.closePath(); mapG.fill();
+  mapG.restore();
+}
+
+/* ================= 플레이어 ================= */
+let px = 0, pz = 348, py = 0, yaw = 0, pitch = -0.04;
+let vx = 0, vz = 0, fly = false;
+const keys = new Set();
+const EYE = 1.75;
+py = groundY(px, pz) + EYE;
+
+function collide(nx, nz) {
+  const r = 0.9;
+  for (const f of FOOT) {
+    const cx = Math.max(f.x - f.hw, Math.min(nx, f.x + f.hw));
+    const cz = Math.max(f.z - f.hd, Math.min(nz, f.z + f.hd));
+    const dx = nx - cx, dz = nz - cz;
+    const d2 = dx * dx + dz * dz;
+    if (d2 >= r * r) continue;
+    if (d2 < 1e-6) {
+      const penX = f.hw + r - Math.abs(nx - f.x);
+      const penZ = f.hd + r - Math.abs(nz - f.z);
+      if (penX < penZ) nx = f.x + Math.sign(nx - f.x || 1) * (f.hw + r);
+      else nz = f.z + Math.sign(nz - f.z || 1) * (f.hd + r);
+    } else {
+      const d = Math.sqrt(d2);
+      nx += (dx / d) * (r - d);
+      nz += (dz / d) * (r - d);
+    }
+  }
+  if (!onBridge(nx, nz)) {
+    for (const p of POND) {
+      const dx = (nx - p.x) / (p.rx + 1.2), dz = (nz - p.z) / (p.rz + 1.2);
+      const l = dx * dx + dz * dz;
+      if (l < 1 && l > 1e-4) {
+        const s = 1 / Math.sqrt(l);
+        nx = p.x + (nx - p.x) * s;
+        nz = p.z + (nz - p.z) * s;
+      }
+    }
+  }
+  return [nx, nz];
+}
+
+function updatePlayer(dt) {
+  const run = keys.has('ShiftLeft') || keys.has('ShiftRight');
+  const sp = fly ? 42 : (run ? 26 : 9);
+  const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+  const rx = Math.cos(yaw), rz = -Math.sin(yaw);
+  let ax = 0, az = 0;
+  if (keys.has('KeyW') || keys.has('ArrowUp')) { ax += fx; az += fz; }
+  if (keys.has('KeyS') || keys.has('ArrowDown')) { ax -= fx; az -= fz; }
+  if (keys.has('KeyD') || keys.has('ArrowRight')) { ax += rx; az += rz; }
+  if (keys.has('KeyA') || keys.has('ArrowLeft')) { ax -= rx; az -= rz; }
+  const ll = Math.hypot(ax, az) || 1;
+  ax = (ax / ll) * sp; az = (az / ll) * sp;
+  const k = 1 - Math.exp(-10 * dt);
+  vx += (ax - vx) * k;
+  vz += (az - vz) * k;
+  let nx = px + vx * dt, nz = pz + vz * dt;
+  if (!fly) [nx, nz] = collide(nx, nz);
+  px = nx; pz = nz;
+  if (fly) {
+    let iy = 0;
+    if (keys.has('Space')) iy += 1;
+    if (keys.has('KeyC')) iy -= 1;
+    py += iy * sp * 0.7 * dt;
+    py = Math.max(py, groundY(px, pz) + 0.8);
+  } else {
+    py += (groundY(px, pz) + EYE - py) * Math.min(1, 12 * dt);
+  }
+  camera.position.set(px, py, pz);
+  camera.rotation.y = yaw;
+  camera.rotation.x = pitch;
+}
+
+/* ================= 입력 ================= */
+const splash = document.getElementById('splash');
+const lockhint = document.getElementById('lockhint');
+const toastEl = document.getElementById('toast');
+const infoEl = document.getElementById('info');
+let locked = false, toastT = 0, lastTP = null;
+
+function toast(msg) {
+  toastEl.textContent = msg;
+  toastEl.style.display = 'block';
+  toastT = 1.6;
+}
+splash.addEventListener('click', () => {
+  splash.style.display = 'none';
+  renderer.domElement.requestPointerLock();
+});
+renderer.domElement.addEventListener('click', () => {
+  if (!locked) renderer.domElement.requestPointerLock();
+});
+document.addEventListener('pointerlockchange', () => {
+  locked = document.pointerLockElement === renderer.domElement;
+  lockhint.style.display = locked ? 'none' : 'block';
+});
+document.addEventListener('mousemove', e => {
+  if (!locked) return;
+  yaw -= e.movementX * 0.0022;
+  pitch = Math.max(-1.5, Math.min(1.5, pitch - e.movementY * 0.0022));
+});
+
+const tpPanel = document.getElementById('tp');
+for (let i = 0; i < LANDMARKS.length; i++) {
+  const b = document.createElement('button');
+  b.innerHTML = `<span class="n">${i + 1 <= 9 ? i + 1 : 0}</span>${LANDMARKS[i].name}`;
+  b.addEventListener('click', () => gotoTP(i));
+  tpPanel.appendChild(b);
+}
+const DIGITS = { Digit1: 0, Digit2: 1, Digit3: 2, Digit4: 3, Digit5: 4, Digit6: 5, Digit7: 6, Digit8: 7, Digit9: 8, Digit0: 9 };
+function gotoTP(i) {
+  const lm = LANDMARKS[i];
+  const [tx, tz, ty, tpitch, tyoff] = lm.tp;
+  px = tx; pz = tz;
+  vx = vz = 0;
+  yaw = ty; pitch = tpitch ?? -0.04;
+  fly = false;
+  py = groundY(px, pz) + EYE + (tyoff ?? 0);
+  lastTP = lm;
+  curLm = lm;
+  infoEl.style.display = 'block';
+  infoEl.querySelector('.nm').textContent = lm.name + (lm.hj ? ` (${lm.hj})` : '');
+  infoEl.querySelector('.ds').textContent = lm.desc;
+  const lastC = lm.name.charCodeAt(lm.name.length - 1);
+  toast(`${lm.name}${(lastC - 0xac00) % 28 !== 0 ? '으로' : '로'} 이동`);
+}
+addEventListener('keydown', e => {
+  if (e.code === 'Space') e.preventDefault();
+  keys.add(e.code);
+  if (e.code === 'KeyF') { fly = !fly; toast(fly ? '비행 ON (Space/KeyC)' : '비행 OFF'); }
+  if (e.code === 'KeyT') { night = !night; applyTime(); toast(night ? '밤 — T로 낮' : '낮'); }
+  if (e.code === 'KeyL') { labelsOn = !labelsOn; labelGroup.visible = labelsOn; toast(labelsOn ? '라벨 ON' : '라벨 OFF'); }
+  if (e.code === 'KeyM') tpPanel.classList.toggle('on');
+  if (e.code in DIGITS && DIGITS[e.code] < LANDMARKS.length) gotoTP(DIGITS[e.code]);
+});
+addEventListener('keyup', e => keys.delete(e.code));
+
+/* ================= 정보 패널 ================= */
+let infoT = 0, curLm = null;
+function updateInfo() {
+  let best = null, bd = 1e9;
+  if (toastT > 0 && lastTP) best = lastTP;
+  else for (const lm of LANDMARKS) {
+    const d = Math.hypot(px - lm.x, pz - lm.z);
+    if (d < lm.r && d < bd) { bd = d; best = lm; }
+  }
+  if (best !== curLm) {
+    curLm = best;
+    if (best) {
+      infoEl.style.display = 'block';
+      infoEl.querySelector('.nm').textContent = best.name + (best.hj ? ` (${best.hj})` : '');
+      infoEl.querySelector('.ds').textContent = best.desc;
+    } else {
+      infoEl.style.display = 'none';
+    }
+  }
+}
